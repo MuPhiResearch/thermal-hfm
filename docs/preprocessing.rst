@@ -33,8 +33,12 @@ the points where it crosses the face's edges; these crossing points are
 computed once per grid edge, so neighbouring cells share their cuts and the
 pieces tile the plate without gaps, overlaps or T-junctions.  Each cell's cut
 polygon is clipped to the plate, and the pieces form a 2D grid extruded to the
-aperture, in the same structure as ``EDFMshalegrid`` (on Cartesian grids the
-fracture cells and their matrix connections are identical).
+aperture, in the same structure as ``EDFMshalegrid``.  On Cartesian grids the
+fracture cells and their matrix connections are those of ``EDFMshalegrid``,
+except for plates lying on grid faces (see below) and slivers thinner than the
+tolerance, which go to the neighbouring cell.  On faults, ``processGRDECL``
+places nodes on curved layer lines, so the faces of a cell can miss each other
+by a few centimetres; such cracks are closed within each cell.
 
 - A plate lying **on** matrix faces belongs to the cells on the negative side
   of its plane (normal from the order of its vertices); ``pedfmProjectionNNC``

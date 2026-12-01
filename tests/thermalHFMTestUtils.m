@@ -19,12 +19,22 @@ classdef thermalHFMTestUtils
         % fracture-fracture and projected (pEDFM) connections:
         %   edfmFractureGrid -> fracturematrixShaleNNC3D -> edfmFracFracNNC
         %   -> pedfmProjectionNNC
-            opt = struct('tol', 1e-3, 'km', 100*milli*darcy, 'projection', true, 'sealed', []);
+        % 'chain', 'shale' uses EDFMshalegrid and fracturefractureShaleNNCs3D
+        % instead (Cartesian grids).
+            opt = struct('tol', 1e-3, 'km', 100*milli*darcy, 'projection', true, 'sealed', [], ...
+                         'chain', 'thermal-hfm');
             opt = merge_options(opt, varargin{:});
             G.rock = makeShaleRock(G, opt.km, 0.2);
-            [G, fp] = edfmFractureGrid(G, fracs, 'Tolerance', opt.tol, 'Verbose', false);
+            shale = strcmp(opt.chain, 'shale');
+            if shale
+                [G, fp] = EDFMshalegrid(G, fracs, 'Tolerance', opt.tol, 'Verbose', false);
+            else
+                [G, fp] = edfmFractureGrid(G, fracs, 'Tolerance', opt.tol, 'Verbose', false);
+            end
             evalc('G = fracturematrixShaleNNC3D(G, opt.tol);');
-            if numel(fracs) > 1
+            if numel(fracs) > 1 && shale
+                evalc('[G, ~] = fracturefractureShaleNNCs3D(G, fp, opt.tol, ''Verbose'', false);');
+            elseif numel(fracs) > 1
                 G = edfmFracFracNNC(G, fp, 'Tolerance', opt.tol, 'Verbose', false);
             end
             if opt.projection

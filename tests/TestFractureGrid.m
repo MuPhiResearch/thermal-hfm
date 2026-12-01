@@ -110,6 +110,42 @@ classdef TestFractureGrid < matlab.unittest.TestCase
                 Gp.nnc.T(ff), 'RelTol', 1e-12);
         end
 
+        function fracFracAlongFractureCellEdge(tc)
+            % the line where a diagonal plate meets a plate on the grid plane
+            % y = 60 runs along the edge between two cells of the diagonal
+            % plate: both connect (d = a quarter of their width, 7.07 m, as
+            % the line is on their edge), the other plate's cell at d = 2.5 m
+            U = thermalHFMTestUtils;
+            kA = 1*darcy; kB = 5*darcy; wA = 0.04; wB = 0.01;
+            fr = [U.plate([20 15 5; 20 15 45; 75 70 45; 75 70 5], kA, 'aperture', wA), ...
+                  U.plate([10 60 5; 90 60 5; 90 60 45; 10 60 45], kB, 'aperture', wB)];
+            G = computeGeometry(cartGrid([10 10 5], [100 100 50]));
+            G.rock = makeShaleRock(G, 100*milli*darcy, 0.2);
+            [G, fp] = edfmFractureGrid(G, fr, 'Tolerance', 1e-3);
+            [G, ~, rep] = edfmFracFracNNC(G, fp, 'Tolerance', 1e-3);
+            ff = strcmp(G.nnc.type, 'fracfrac');
+            tc.verifyEqual(rep.length, 40, 'RelTol', 1e-12);       % same height: every part a rectangle
+            L = sort([5; 5; 5; 5; 10; 10; 10; 10; 10; 10]);
+            Ta = kA * wA * L / (sqrt(50) / 4); Tb = kB * wB * L / 2.5;
+            tc.verifyEqual(sort(G.nnc.T(ff)), Ta .* Tb ./ (Ta + Tb), 'RelTol', 1e-12);
+        end
+
+        function shaleChainStillWorks(tc)
+            % EDFMshalegrid + fracturefractureShaleNNCs3D: the projection keeps
+            % their fracture-fracture T and every row follows its CI and weights
+            U = thermalHFMTestUtils;
+            fr = [U.plate([20 15 5; 20 15 45; 75 70 45; 75 70 5], 1*darcy), ...
+                  U.plate(U.boxSection([0.3 -0.4 0.85], [52 48 23], [100 100 50], 6), 1*darcy)];
+            G = U.buildPEDFM([10 10 5], [100 100 50], fr, 'projection', false, 'chain', 'shale');
+            Gp = pedfmProjectionNNC(G);
+            ff = strcmp(G.nnc.type, 'fracfrac');
+            tc.verifyGreaterThan(nnz(ff), 0);
+            tc.verifyEqual(Gp.nnc.T(ff), G.nnc.T(ff), 'RelTol', 1e-12);
+            c = double(Gp.nnc.cells); k = Gp.rock.perm(:, 1);
+            tc.verifyEqual(Gp.nnc.T(:), thermalHFMHarmonicLink(Gp.nnc.CI, Gp.nnc.wt, k(c(:, 1)), k(c(:, 2))) ...
+                .* ~Gp.nnc.noflow, 'RelTol', 1e-12);
+        end
+
         function fracFracNextToFaults(tc)
             % plates crossing at y = 53, z = 15 on a faulted grid: the stock
             % routine fails on the fracture cells with collinear vertices

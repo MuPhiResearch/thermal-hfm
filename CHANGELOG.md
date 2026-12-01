@@ -3,8 +3,9 @@
 ## 1.0.2
 
 pEDFM results change in this release: the projection now follows the original
-formulation, and several defects of 1.0.1 are fixed. EDFM results on Cartesian
-grids are unchanged.
+formulation, and several defects of 1.0.1 are fixed. EDFM connections on
+Cartesian grids are those of the shale chain, with the exceptions listed under
+`edfmFractureGrid` and `edfmFracFracNNC` below.
 
 ### Corner-point grids
 
@@ -14,13 +15,25 @@ grids are unchanged.
   The plane cuts each face once and crossing points are computed once per grid
   edge, so each plate becomes one conforming fracture grid without gaps,
   overlaps or T-junctions, also across faults. Plates may extend outside the
-  grid; `report.coverage` says how much was kept. On Cartesian grids it gives
-  the fracture cells and fracture-matrix connections of `EDFMshalegrid`.
+  grid; `report.coverage` says how much was kept. Faces of faulted
+  corner-point cells can miss each other by a few centimetres: on faults,
+  `processGRDECL` places nodes on curved layer lines. Such cracks are closed
+  within each cell.
+- On Cartesian grids `edfmFractureGrid` gives `EDFMshalegrid`'s fracture cells
+  and fracture-matrix connections (same cells, order and areas to 1e-13), with
+  two exceptions:
+  - A plate lying on grid faces belongs to the cells on one side, linked to the
+    other side by the projection, instead of having two boundary rows.
+  - A sliver thinner than the tolerance goes to the neighbouring cell.
+  On a 154-fracture case the two chains give the same injector-producer
+  conductance to four digits, for EDFM and pEDFM. Gridding is 13 times faster
+  and the fracture-fracture connections 15 times faster.
 - **`edfmFracFracNNC`** (new) replaces `fracturefractureShaleNNCs3D`, with the
   same hfm formula. The stock routine fails on fracture cells with collinear
-  vertices, which a conforming grid needs next to faults. Its result also
-  depends on node numbering, by up to 9% on the same cells; the fixed hfm
-  geometry (MRST pull request 38) agrees with `edfmFracFracNNC` to 1e-13.
+  vertices, which a conforming grid needs next to faults. On cells with more
+  than four vertices, its result also depends on node numbering, by up to 9%.
+  The fixed hfm geometry (MRST pull request 38) agrees with `edfmFracFracNNC`
+  to 1e-13.
 - The average distance from a cell to a fracture, ⟨d⟩, is integrated exactly
   over the cell's true shape. Sampling the bounding box, as hfm does, is off
   by up to 80% on a cell with 39-degree pillars.
@@ -95,6 +108,9 @@ grids are unchanged.
   where a resolved layer of the same aperture would pass nearly all of it.
 - Parallel plates of one fracture (`fractureID`) are not connected to each
   other by `edfmFracFracNNC`.
+- When a fault crack is closed in one cell but its neighbour has no crack at
+  that spot, a centimetre-long fracture-grid edge stays unshared. This
+  happened at 2 of about 2,500 open edges in tests on the whole Norne field.
 
 ## 1.0.1 and earlier
 

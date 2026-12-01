@@ -22,7 +22,9 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
 %      cells around a grid edge share its crossing point, so the cuts tile
 %      the plane without gaps, overlaps or T-junctions, on faulted grids
 %      too (processGRDECL splits fault faces into parts with one cell on
-%      either side).
+%      either side). On faults, processGRDECL places nodes on curved layer
+%      lines, so a cell's faces can miss each other by a few centimetres;
+%      such a cut is closed across the crack.
 %   2. Each cell's cut polygon is clipped to the plate.
 %   3. The pieces form a 2D grid on the plate (points closer than the
 %      tolerance are merged), extruded to the aperture as in EDFMshalegrid.
@@ -59,8 +61,8 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
 %   fracplanes - with the fields normal, processed and fracgrid.
 %   report     - one entry per processed fracture: plane, cells, area (kept,
 %                m^2), coverage (kept / plate area), components (connected
-%                parts of its grid), openCuts (cells whose cut did not close;
-%                0 unless the grid is broken).
+%                parts of its grid), openCuts (cuts that did not close even
+%                across cracks and were left out; 0 unless the grid is broken).
 %
 % SEE ALSO:
 %   EDFMshalegrid, pedfmProjectionNNC, processGRDECL
@@ -100,10 +102,15 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
             warning('edfmFractureGrid:partial', ...
                 'Fracture %d: %.1f%% of the plate lies outside the active cells and is left out.', ...
                 i, 100 * (1 - rep.coverage));
-        elseif rep.components > 1 || rep.openCuts > 0
+        elseif rep.components > 1
             warning('edfmFractureGrid:fragmented', ...
-                'Fracture %d: its grid has %d disconnected parts (%d open cuts).', ...
-                i, rep.components, rep.openCuts);
+                'Fracture %d lies inside the grid, but its grid has %d disconnected parts.', ...
+                i, rep.components);
+        end
+        if rep.openCuts > 0
+            warning('edfmFractureGrid:openCuts', ...
+                ['Fracture %d: the cut of %d cell(s) did not close and was left out; ', ...
+                 'check the grid or loosen the tolerance.'], i, rep.openCuts);
         end
         dispif(opt.Verbose, 'Fracture %d: %d cells, %.6g m^2 (%.4f%% of the plate), %d part(s)\n', ...
             i, rep.cells, rep.area, 100 * rep.coverage, rep.components);
@@ -224,7 +231,8 @@ function [F, rep] = plateGrid(Gm, topo, P, n, aperture, tol)
         fl = incFace(cellPos(c):cellPos(c + 1) - 1);
         S = seg(mcolon(segPos(fl), segPos(fl + 1) - 1), :);
         if isempty(S), continue; end
-        [loops, nOpen] = chainLoops(S);
+        ext = W(unique(S(:)), :);
+        [loops, nOpen] = chainLoops(S, W, max(tol, 0.05 * max(max(ext, [], 1) - min(ext, [], 1))));
         openCuts = openCuts + nOpen;
         for k = 1:numel(loops)
             Q = W(loops{k}, :);
@@ -316,22 +324,57 @@ function Xp = edgePoint(Xa, sa, Xb, sb)
 end
 
 % -------------------------------------------------------------------------
-function [loops, nOpen] = chainLoops(S)
-% closed loops (point ids) formed by the undirected segments S of one cell
+function [loops, nOpen] = chainLoops(S, W, gap)
+% Closed loops (point ids) formed by the undirected segments S of one cell.
+% A cut can come out open where the cell's faces do not meet exactly: on
+% faults, processGRDECL puts the nodes that split a face on the curved layer
+% line, off the straight edge of the face above or below (3 cm typically on
+% Norne, at most 1.5% of the cell's cut). Open chains are joined at their
+% nearest loose ends, if closer than gap (W: point coordinates). The joining
+% edge lies on the crack, which the cells meeting there share, so their
+% pieces still share edges. nOpen counts the chains left open.
     S = S(S(:, 1) ~= S(:, 2), :);
     used = false(size(S, 1), 1);
-    loops = {}; nOpen = 0;
+    loops = {}; paths = {};
     while ~all(used)
         e = find(~used, 1); used(e) = true;
-        loop = S(e, :);
-        while loop(end) ~= loop(1)
-            k = find(~used & (S(:, 1) == loop(end) | S(:, 2) == loop(end)), 1);
-            if isempty(k), nOpen = nOpen + 1; loop = []; break; end
-            used(k) = true;
-            loop(end + 1) = S(k, 1) + S(k, 2) - loop(end); %#ok<AGROW>
+        path = S(e, :);
+        for pass = 1:2                                  % extend both ends
+            while path(end) ~= path(1)
+                k = find(~used & (S(:, 1) == path(end) | S(:, 2) == path(end)), 1);
+                if isempty(k), break; end
+                used(k) = true;
+                path(end + 1) = S(k, 1) + S(k, 2) - path(end); %#ok<AGROW>
+            end
+            if path(end) == path(1), break; end
+            path = fliplr(path);
         end
-        if numel(loop) > 3
-            loops = [loops, simpleLoops(loop(1:end - 1))]; %#ok<AGROW>
+        if path(end) == path(1)
+            if numel(path) > 3, loops = [loops, simpleLoops(path(1:end - 1))]; end %#ok<AGROW>
+        else
+            paths{end + 1} = path; %#ok<AGROW>
+        end
+    end
+    nOpen = 0;
+    while ~isempty(paths)
+        p = paths{1}; paths(1) = [];
+        while true
+            tail = W(p(end), :);
+            best = norm(W(p(1), :) - tail); other = 0; flip = false;
+            for q = 1:numel(paths)
+                d = [norm(W(paths{q}(1), :) - tail), norm(W(paths{q}(end), :) - tail)];
+                if min(d) < best
+                    [best, j] = min(d); other = q; flip = j == 2;
+                end
+            end
+            if best > gap, nOpen = nOpen + 1; break; end
+            if other == 0                               % close on itself
+                if numel(p) >= 3, loops = [loops, simpleLoops(p)]; end %#ok<AGROW>
+                break
+            end
+            nxt = paths{other}; paths(other) = [];
+            if flip, nxt = fliplr(nxt); end
+            p = [p, nxt]; %#ok<AGROW>
         end
     end
 end

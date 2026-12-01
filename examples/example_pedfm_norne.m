@@ -61,8 +61,9 @@ tol = 1e-2;
 warning('off', 'edfmFractureGrid:partial');      % plates reach beyond the reservoir
 [G, fracplanes, rep] = edfmFractureGrid(G, fracplanes, 'Tolerance', tol);
 for k = 1:numel(rep)
-    fprintf('  fracture %d: %4d cells, %5.1f%% of the plate inside the reservoir, %d part(s)\n', ...
-        k, rep(k).cells, 100 * rep(k).coverage, rep(k).components);
+    fprintf(['  fracture %d: %4d cells, %5.1f%% of the plate inside the reservoir, ', ...
+             '%d part(s), %d open cut(s)\n'], ...
+        k, rep(k).cells, 100 * rep(k).coverage, rep(k).components, rep(k).openCuts);
 end
 G = fracturematrixShaleNNC3D(G, tol);
 [G, fracplanes, ffrep] = edfmFracFracNNC(G, fracplanes, 'Tolerance', tol);
