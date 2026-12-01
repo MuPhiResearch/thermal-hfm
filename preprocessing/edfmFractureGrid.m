@@ -10,7 +10,7 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
 %   and, unlike it, works on corner-point grids (processGRDECL), faults
 %   included, and on any other grid with computeGeometry geometry:
 %
-%       edfmFractureGrid -> fracturematrixShaleNNC3D -> fracturefractureShaleNNCs3D
+%       edfmFractureGrid -> fracturematrixShaleNNC3D -> edfmFracFracNNC
 %       -> pedfmProjectionNNC -> computeThermalNNCTransFracMatrix
 %
 %   Each fracture plate (a convex planar polygon) is cut into one fracture

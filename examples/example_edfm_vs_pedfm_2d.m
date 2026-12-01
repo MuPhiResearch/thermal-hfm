@@ -51,13 +51,11 @@ fprintf('Fracture 1 (barrier): perm = %.0e darcy\n', ...
 fprintf('Fracture 2 (conduit): perm = %.0e darcy\n', ...
     fracplanes(2).perm / darcy);
 
-%% 3. EDFM preprocessing (shale pipeline)
+%% 3. EDFM preprocessing
 fprintf('\nProcessing fractures...\n');
-[G, fracplanes] = EDFMshalegrid(G, fracplanes, ...
-    'Tolerance', tol, 'plotgrid', false, ...
-    'fracturelist', 1:numel(fracplanes));
+[G, fracplanes] = edfmFractureGrid(G, fracplanes, 'Tolerance', tol);
 G = fracturematrixShaleNNC3D(G, tol);
-[G, fracplanes] = fracturefractureShaleNNCs3D(G, fracplanes, tol);
+[G, fracplanes] = edfmFracFracNNC(G, fracplanes, 'Tolerance', tol);
 
 nMatrix = G.Matrix.cells.num;
 nFrac   = G.cells.num - nMatrix;

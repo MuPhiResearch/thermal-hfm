@@ -11,29 +11,46 @@
 Coupled flow and heat transport through fractured reservoirs in the
 [MATLAB Reservoir Simulation Toolbox (MRST)](https://www.sintef.no/projectweb/mrst/),
 using the Embedded Discrete Fracture Model (EDFM) and its projection-based
-extension (pEDFM).
+extension (pEDFM), on Cartesian and corner-point grids.
 
 `thermal-hfm` is a third-party MRST module. It bridges MRST's `geothermal` and
 `hfm`/`shale` modules: `geothermal` supplies the energy balance and thermal
-rock and fluid properties, `hfm`/`shale` supply the embedded-fracture grid,
-intersection geometry and Non-Neighbouring Connections (NNCs). This module adds
-the thermal NNC transmissibilities, a single EDFM/pEDFM-aware model class, and
-the state functions that handle the extended connectivity (regular faces plus
-NNCs) that fractured grids require.
+rock and fluid properties, `hfm`/`shale` supply the embedded-fracture grid
+structures and the fracture-matrix Non-Neighbouring Connections (NNCs). This
+module adds fracture gridding on corner-point grids, the pEDFM connections in
+their original formulation, the thermal NNC transmissibilities, a single
+EDFM/pEDFM-aware model class, and the state functions that handle the
+extended connectivity (regular faces plus NNCs) that fractured grids require.
+
+**New in 1.0.2:** corner-point grids (faults included), pEDFM in the original
+formulation of Ţene et al. (2017) with optional seal priority, exact heat
+connectivity on every connection, and a test suite. See the
+[changelog](CHANGELOG.md); results differ from 1.0.1 for pEDFM.
 
 ## Features
 
 - **One model class for both methods.** `GeothermalHFMModel` covers EDFM and
   pEDFM; its `fractureMethod` property (`'auto'`, `'edfm'`, `'pedfm'`) selects
   the operator builder. `'auto'` detects pEDFM from the grid, namely whether
-  the projection preprocessing left `G.nnc.pMMneighs`.
+  `pedfmProjectionNNC` left `G.nnc.pFaces`.
+- **Corner-point grids.** `edfmFractureGrid` grids fractures on any MRST grid
+  with geometry, including faulted corner-point grids from `processGRDECL`,
+  as one conforming fracture grid per plate; `edfmFracFracNNC` connects
+  intersecting fractures there too.
+- **pEDFM in the original formulation.** `pedfmProjectionNNC` builds one-sided
+  host links, projection links to the neighbouring cells and closes the faces
+  they replace (Ţene et al., 2017; HosseiniMehr et al., 2022), with the
+  average distance to the fracture integrated exactly over each cell. Optional
+  seal priority stops open fractures from projecting flow across flagged
+  seals.
+- **One connection list for flow, heat and diffusion.** Every connection
+  carries the same geometric connectivity for all three, with permeability,
+  combined effective conductivity or diffusivity averaged per connection
+  (HosseiniMehr et al., 2022), so a flow barrier still conducts heat as it
+  should physically.
 - **Thermal NNC transmissibilities.** `computeThermalNNCTransFracMatrix` and
   `computeThermalNNCTransFracFrac` produce the rock and fluid heat NNC
   transmissibilities for the 3D and 2D pipelines.
-- **Conduction and diffusion follow the flow connectivity.** The pEDFM
-  area-reduction multiplier is applied to conductive heat and molecular
-  diffusion exactly as it is to fluid flow, following HosseiniMehr et al.
-  (2022), so a flow barrier still conducts heat as it should physically.
 - **Dynamic (state-dependent) transmissibilities.** Thermal conductivities may
   be given as scalars, per-cell vectors, or `@(T)` / `@(p,T)` function handles;
   the handle forms activate the dynamic state functions.
@@ -46,8 +63,8 @@ NNCs) that fractured grids require.
 - MRST **2026a** or later
 - Required MRST modules: `hfm`, `geothermal`, `compositional`, plus the usual
   `ad-core`, `ad-props`
-- Optional: `shale` (needed for pEDFM), `dfm` (needed only by the
-  DFM-vs-EDFM comparison example)
+- `shale` for the 3D chain (`fracturematrixShaleNNC3D`); `deckformat` for the
+  Norne example; `dfm` only for the DFM-vs-EDFM comparison example
 
 ## Installation
 
@@ -82,14 +99,16 @@ mrstModule add hfm geothermal thermal-hfm
 ```matlab
 mrstModule add hfm geothermal thermal-hfm ad-core ad-props
 
-% 1. matrix grid + fractures, embedded into the global grid
+% 1. matrix grid (Cartesian or corner-point) + fractures, embedded into the
+%    global grid
 %    2D: processFracture2D -> CIcalculator2D -> gridFracture2D
-%    3D: EDFMshalegrid or preProcessingFractures -> assembleGlobalGrid
+%    3D: [G, fracplanes] = edfmFractureGrid(G, fracplanes, 'Tolerance', tol);
 
-% 2. flow NNCs
+% 2. connections
 %    2D: defineNNCandTrans
-%    3D: fracturematrixShaleNNC3D -> fracturefractureShaleNNCs3D
-%    pEDFM additionally: pMatFracNNCs3D
+%    3D: G = fracturematrixShaleNNC3D(G, tol);
+%        [G, fracplanes] = edfmFracFracNNC(G, fracplanes, 'Tolerance', tol);
+%    pEDFM additionally: G = pedfmProjectionNNC(G);
 
 % 3. thermal properties (stock geothermal functions)
 G.rock = addThermalRockProps(G.rock, 'lambdaR', 2.0, 'rhoR', 2700, 'CpR', 880);
@@ -123,14 +142,16 @@ Runnable scripts in [`examples/`](examples), each self-contained:
 | `example_edfm_brine_eos.m` | H2O + NaCl brine with the Spivey EOS and dynamic fluid conductivity |
 | `example_pedfm_brine_eos.m` | The brine case under pEDFM |
 | `example_thermal_doublet.m` | 20-year geothermal doublet in a heterogeneous 3D reservoir with two barriers and two conduits |
+| `example_pedfm_norne.m` | Doublet in a sector of the Norne field: faulted corner-point grid, fractures crossing faults, seal priority |
 
 ## Repository layout
 
 ```
 models/           GeothermalHFMModel — the EDFM/pEDFM-aware geothermal model
-preprocessing/    thermal NNC transmissibilities (frac-matrix, frac-frac)
+preprocessing/    fracture grids, pEDFM connections, thermal NNC transmissibilities
 statefunctions/   dynamic flow, heat and molecular transmissibilities
 examples/         runnable example scripts
+tests/            matlab.unittest suite (runtests('tests'))
 private/          module loader (modload)
 docs/             Sphinx documentation source
 ```

@@ -14,12 +14,12 @@
 %   5. plotToolbar with a cell array of states for interactive time-stepping.
 %
 % pEDFM preprocessing pipeline:
-%   EDFMshalegrid → fracturematrixShaleNNC3D → fracturefractureShaleNNCs3D
+%   edfmFractureGrid → fracturematrixShaleNNC3D → edfmFracFracNNC
 %   → pedfmProjectionNNC → computeThermalNNCTransFracMatrix
 %
 % Setup:
 %   - 3D domain (120 x 80 x 40 m).
-%   - Fracture 1 (BARRIER):  diagonal, 1e-6 darcy - blocks west-to-east flow.
+%   - Fracture 1 (BARRIER):  plane x = 33 m, 1e-6 darcy - flow goes round its ends.
 %   - Fracture 2 (CONDUIT):  diagonal, 5000 darcy - accelerates transport.
 %   - Hot saline brine (150 degC, 5 wt% NaCl) injected at west face.
 %   - Production at east face (pressure BC).
@@ -41,8 +41,10 @@ G.rock = makeShaleRock(G, 50*milli*darcy, 0.15);
 %% 3. Define fracture planes
 fracplanes = struct;
 
-% Fracture 1: BARRIER (low perm) - blocks direct matrix flow paths
-fracplanes(1).points   = [35 5 2; 35 5 38; 35 75 38; 35 75 2];
+% Fracture 1: BARRIER (low perm) - blocks direct matrix flow paths. It
+% stops 12 m short of the north and south faces, so a full row of cells
+% stays open at either end and the flow goes round it.
+fracplanes(1).points   = [33 12 2; 33 12 38; 33 68 38; 33 68 2];
 fracplanes(1).aperture = 1/25;
 fracplanes(1).poro     = 0.2;
 fracplanes(1).perm     = 1e-6*darcy;   % near-impermeable barrier
@@ -57,16 +59,14 @@ fprintf('Fracture 1 (barrier): perm = %.2g darcy\n', fracplanes(1).perm/darcy);
 fprintf('Fracture 2 (conduit): perm = %.0f darcy\n', fracplanes(2).perm/darcy);
 
 %% 4. pEDFM preprocessing pipeline
-fprintf('\nProcessing fractures with EDFMshalegrid...\n');
-[G, fracplanes] = EDFMshalegrid(G, fracplanes, ...
-    'Tolerance', tol, 'plotgrid', false, ...
-    'fracturelist', 1:numel(fracplanes));
+fprintf('\nGridding fractures (edfmFractureGrid)...\n');
+[G, fracplanes] = edfmFractureGrid(G, fracplanes, 'Tolerance', tol);
 
 % Fracture-matrix NNCs
 G = fracturematrixShaleNNC3D(G, tol);
 
 % Fracture-fracture NNCs (needed when multiple fractures may intersect)
-[G, fracplanes] = fracturefractureShaleNNCs3D(G, fracplanes, tol);
+[G, fracplanes] = edfmFracFracNNC(G, fracplanes, 'Tolerance', tol);
 
 nMatrix = G.Matrix.cells.num;
 nFrac   = G.cells.num - nMatrix;

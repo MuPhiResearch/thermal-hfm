@@ -10,7 +10,7 @@ import sys
 project = 'Thermal HFM'
 copyright = '2025-2026, Reza Najafi-Silab, David Egya, Florian Doster, Hannah Menke, Julien Maes'
 author = 'Reza Najafi-Silab, David Egya, Florian Doster, Hannah Menke, Julien Maes'
-release = '1.0.1'
+release = '1.0.2'
 
 # -- General configuration ---------------------------------------------------
 extensions = [

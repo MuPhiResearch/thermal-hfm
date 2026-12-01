@@ -5,7 +5,7 @@ A solver extension for the `MATLAB Reservoir Simulation Toolbox (MRST) 2026a
 <https://www.sintef.no/projectweb/mrst/>`_ that couples the ``geothermal`` and
 ``hfm/shale`` modules to simulate thermal transport in fractured reservoirs
 using the Embedded Discrete Fracture Model (EDFM) and its projection-based
-extension (pEDFM).
+extension (pEDFM), on Cartesian and corner-point grids.
 
 .. image:: https://zenodo.org/badge/DOI/10.5281/zenodo.22094685.svg
    :target: https://doi.org/10.5281/zenodo.22094685

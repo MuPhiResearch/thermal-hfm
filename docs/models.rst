@@ -6,11 +6,10 @@ which extends MRST's ``GeothermalModel`` with embedded and projection-based
 discrete fracture (EDFM and pEDFM) support for coupled flow and heat transfer.
 
 EDFM and pEDFM are **not** separate classes.  They are two configurations of
-the same model, differing only in how the flow operators are built.  That
-choice is driven by the **grid**, specifically whether the projection
-preprocessing (``pMatFracNNCs3D``) has been run, which adds the projected
-connection field ``G.nnc.pMMneighs``.  It is selected through the
-``fractureMethod`` property.
+the same model, differing only in how the operators are built.  That choice
+is driven by the **grid**, specifically whether ``pedfmProjectionNNC`` has
+been run, which records the faces crossed by fractures in ``G.nnc.pFaces``.
+It is selected through the ``fractureMethod`` property.
 
 
 Class architecture
@@ -28,18 +27,21 @@ Class architecture
                     |
                     |  setupOperators()  dispatches by fractureMethod:
                     |     edfm  -> setupEDFMOperatorsTPFA  (hfm)
-                    |     pedfm -> setupPEDFMOpsTPFA        (shale)
+                    |     pedfm -> the same, with G.nnc.pFaces closed
                     |
                     +-- setupStateFunctionGroupings() installs:
                           * EDFMDynamicFlowTransmissibility
                           * EDFMDynamicHeatTransmissibility
                           * EDFMDynamicMolecularTransmissibility   (all <- StateFunction)
 
-      Preprocessing (set G.nnc.transHr / transHf / CI_dyn):
+      Preprocessing:
+        edfmFractureGrid, edfmFracFracNNC, pedfmProjectionNNC   (connections)
         computeThermalNNCTransFracMatrix , computeThermalNNCTransFracFrac
+                                              (G.nnc.transHr / transHf / CI_dyn)
 
-   The dynamic state functions self-detect pEDFM via ``G.nnc.pMMneighs``, so
-   the same grouping serves both methods.
+   The dynamic state functions read the pEDFM data from the grid
+   (``G.nnc.pFaces``, ``G.nnc.CI``, ``G.nnc.wt``), so the same grouping serves
+   both methods.
 
 .. raw:: latex
 
@@ -54,30 +56,27 @@ Unified geothermal model for embedded and projection-based discrete fractures.
 Inherits from ``GeothermalModel`` and overrides ``setupOperators`` to:
 
 - Resolve ``fractureMethod`` (``'auto'`` selects ``'pedfm'`` when
-  ``G.nnc.pMMneighs`` is present, ``'edfm'`` otherwise) and call the matching
-  operator builder:
+  ``G.nnc.pFaces`` is present, ``'edfm'`` otherwise) and build the operators
+  with ``setupEDFMOperatorsTPFA``: the extended neighbour list, face
+  transmissibilities with the face multiplier, and the NNC transmissibilities
+  (``G.nnc.T``).  For ``'pedfm'`` the faces crossed by a fracture
+  (``G.nnc.pFaces``) are closed (:math:`\alpha = 1`), and ``G.nnc.T`` includes
+  the projected links.
 
-  - ``'edfm'`` uses ``setupEDFMOperatorsTPFA``: the extended neighbour list,
-    flow transmissibilities with ``transmultEDFM``, and NNC flow
-    transmissibilities.
-  - ``'pedfm'`` uses ``setupPEDFMOpsTPFA``, which applies ``transmultpEDFM``
-    and the projected NNCs on top of the EDFM operators.
-
-- Compute rock and fluid heat face transmissibilities with the **same**
-  geometric area-reduction multiplier as flow (``transmultEDFM``, and
-  ``transmultpEDFM`` for pEDFM), then append the NNC thermal transmissibilities
-  (``G.nnc.transHr``, ``G.nnc.transHf``).  The fracture-covered face area
-  carries its cross-fracture conduction through the fracture/matrix heat NNCs,
-  so a flow **barrier still conducts heat**.  This follows the coupled
-  mass/energy finite-volume formulation of HosseiniMehr et al. (2022).
+- Compute rock and fluid heat face transmissibilities with the **same** face
+  multiplier as flow (``pedfmFaceMultiplier``), then append the NNC thermal
+  transmissibilities (``G.nnc.transHr``, ``G.nnc.transHf``).  Every NNC
+  carries the same geometric connectivity for flow and heat, so a flow
+  **barrier still conducts heat**.  This follows the coupled mass/energy
+  finite-volume formulation of HosseiniMehr et al. (2022).
 
 - Ensure the ``AccDiv`` operator exists for the extended connectivity.
 
 It also overrides ``setupStateFunctionGroupings`` to replace the standard
 ``DynamicTransmissibility`` state functions with EDFM/pEDFM-aware versions when
 dynamic (function-handle) conductivities or permeabilities are used.  These
-versions apply the same area-reduction multiplier to dynamic heat conduction
-and molecular diffusion.
+versions apply the same face multiplier and the same per-row link to dynamic
+heat conduction and molecular diffusion.
 
 **Properties:**
 
@@ -92,16 +91,17 @@ and molecular diffusion.
 - ``G.nnc.T``: NNC flow transmissibilities
 - ``G.nnc.transHr`` / ``G.nnc.transHf``: NNC rock / fluid heat transmissibilities
 - ``G.nnc.CI_dyn``: contact index for dynamic updates
-- ``G.nnc.type``: NNC type strings (for example ``'fracmat boundary'`` or
-  ``'fracmat interior'``)
-- *(pEDFM only)* ``G.nnc.pMMneighs`` and ``G.nnc.normal``: projected
-  matrix/matrix neighbours and fracture-plane normals, set by ``pMatFracNNCs3D``
+- ``G.nnc.type``: NNC type strings (for example ``'fracmat interior'``,
+  ``'fracfrac'`` or ``'fracpmat'``)
+- *(pEDFM only)* set by ``pedfmProjectionNNC``: ``G.nnc.pFaces`` (faces
+  closed), ``G.nnc.CI`` and ``G.nnc.wt`` (per-row connectivity and averaging
+  weights), ``G.nnc.noflow`` (links without flow under seal priority)
 
 **Usage:**
 
 .. code-block:: matlab
 
-   % Auto-detect from the grid (pEDFM if pMatFracNNCs3D was run, else EDFM)
+   % Auto-detect from the grid (pEDFM if pedfmProjectionNNC was run, else EDFM)
    model = GeothermalHFMModel(G, rock, fluid);
 
    % Force a method explicitly
@@ -115,7 +115,7 @@ and molecular diffusion.
 .. note::
 
    ``'auto'`` is convenient but silent: if you intend pEDFM but forget to run
-   ``pMatFracNNCs3D``, the model runs EDFM without warning.  Pass
+   ``pedfmProjectionNNC``, the model runs EDFM without warning.  Pass
    ``'fractureMethod', 'pedfm'`` to require the projection data and raise a
    clear error when it is missing.
 

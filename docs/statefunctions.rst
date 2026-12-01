@@ -29,16 +29,17 @@ is a ``@(p,T)`` function handle.
 1. **Face part** (size ``G.faces.num``): per-cell effective conductivity
    is converted to face transmissibilities via harmonic averaging of
    two-point half-transmissibilities.
-2. **NNC part** (size ``nNNC``): uses the stored ``G.nnc.CI_dyn`` with a
-   pore-volume-weighted (fluid) or solid-volume-weighted (rock) harmonic
-   average.
+2. **NNC part** (size ``nNNC``): with pEDFM, the per-row link of
+   ``pedfmProjectionNNC`` (``G.nnc.CI``, ``G.nnc.wt``) on the combined rock +
+   fluid conductivity (``thermalHFMHeatLinks``); otherwise the stored
+   ``G.nnc.CI_dyn`` with a pore-volume-weighted (fluid) or
+   solid-volume-weighted (rock) harmonic average.
 3. The two parts are concatenated to produce a vector of length
    ``G.faces.num + nNNC``.
 
-The same geometric area-reduction multiplier as flow (``transmultEDFM``, and
-``transmultpEDFM`` for pEDFM) is applied to the face part; the
-fracture-covered area carries its cross-fracture conduction through the NNC
-part, so a flow barrier still conducts heat.
+The same face multiplier as flow (``pedfmFaceMultiplier``) is applied to the
+face part, and the NNC part uses the same geometric connectivity as flow, so
+a flow barrier still conducts heat (seal priority removes flow only).
 
 
 EDFMDynamicFlowTransmissibility
@@ -48,8 +49,9 @@ Dynamic flow transmissibility for EDFM/pEDFM grids.
 
 Activated when ``rock.perm`` is a ``@(p,T)`` function handle.
 
-Applies ``transmultEDFM`` (and ``transmultpEDFM`` for pEDFM models) to
-the face part, matching the static flow operator setup.
+Applies ``pedfmFaceMultiplier`` to the face part and, with pEDFM, the
+per-row link (``thermalHFMHarmonicLink``) to the NNC part, with no flow on the
+links that seal priority closes; this matches the static flow operators.
 
 **Constructor:**
 
@@ -66,9 +68,9 @@ Dynamic molecular (diffusive) transmissibility for EDFM/pEDFM grids.
 Produces a cell array of transmissibility vectors (one per component),
 each of length ``G.faces.num + nNNC``.
 
-The same geometric area-reduction multiplier as flow is applied to the face
-part, by analogy with heat conduction (molecular diffusion is a Laplacian
-flux through the pore space).
+The same face multiplier and per-row link as flow are applied, by analogy
+with heat conduction (molecular diffusion is a Laplacian flux through the
+pore space).
 
 **Constructor:**
 

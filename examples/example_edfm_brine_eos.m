@@ -56,11 +56,9 @@ fracplanes(1).aperture = 1/25;
 fracplanes(1).poro     = 0.5;
 fracplanes(1).perm     = 5000*darcy;
 
-%% 4. EDFM preprocessing (shale pipeline)
-fprintf('Processing fracture with EDFMshalegrid...\n');
-[G, fracplanes] = EDFMshalegrid(G, fracplanes, ...
-    'Tolerance', tol, 'plotgrid', false, ...
-    'fracturelist', 1:numel(fracplanes));
+%% 4. EDFM preprocessing
+fprintf('Gridding the fracture (edfmFractureGrid)...\n');
+[G, fracplanes] = edfmFractureGrid(G, fracplanes, 'Tolerance', tol);
 G = fracturematrixShaleNNC3D(G, tol);
 
 nMatrix = G.Matrix.cells.num;

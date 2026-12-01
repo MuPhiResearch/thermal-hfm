@@ -14,8 +14,8 @@
 %   - Fracture 2 (conductive): 45-degree diagonal, very high perm
 %   - Hot water injection from west, production from east
 %
-% Uses the shale pipeline: EDFMshalegrid -> fracturematrixShaleNNC3D
-% -> fracturefractureShaleNNCs3D -> pedfmProjectionNNC
+% Preprocessing: edfmFractureGrid -> fracturematrixShaleNNC3D
+% -> edfmFracFracNNC -> pedfmProjectionNNC
 
 clc; clear; close all;
 
@@ -51,17 +51,15 @@ fprintf('Fracture 1 (barrier): perm = %.0e darcy\n', ...
 fprintf('Fracture 2 (conduit): perm = %.0e darcy\n', ...
     fracplanes(2).perm / darcy);
 
-%% 3. EDFM preprocessing (shale pipeline)
-fprintf('\nProcessing fractures with EDFMshalegrid...\n');
-[G, fracplanes] = EDFMshalegrid(G, fracplanes, ...
-    'Tolerance', tol, 'plotgrid', false, ...
-    'fracturelist', 1:numel(fracplanes));
+%% 3. EDFM preprocessing
+fprintf('\nGridding fractures (edfmFractureGrid)...\n');
+[G, fracplanes] = edfmFractureGrid(G, fracplanes, 'Tolerance', tol);
 
 % Fracture-matrix NNCs
 G = fracturematrixShaleNNC3D(G, tol);
 
 % Fracture-fracture NNCs
-[G, fracplanes] = fracturefractureShaleNNCs3D(G, fracplanes, tol);
+[G, fracplanes] = edfmFracFracNNC(G, fracplanes, 'Tolerance', tol);
 
 nMatrix = G.Matrix.cells.num;
 nFrac   = G.cells.num - nMatrix;

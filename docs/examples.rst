@@ -37,7 +37,8 @@ EDFM vs pEDFM (2D and 3D)
 ``example_edfm_vs_pedfm_2d.m`` and ``example_edfm_vs_pedfm_3d.m``: compare
 standard EDFM and pEDFM on a domain with a barrier fracture and a conduit
 fracture.  They demonstrate that pEDFM correctly blocks flow across
-low-permeability barriers where EDFM fails.
+low-permeability barriers where EDFM fails.  (The 2D case is a 3D grid one
+cell thick.)
 
 
 Brine EOS (EDFM and pEDFM)
@@ -56,3 +57,16 @@ Thermal doublet
 and hot production) in a heterogeneous 3D reservoir with log-normal
 permeability, two barrier fractures, and two conduit fractures.  A 20-year
 simulation that compares EDFM and pEDFM results.
+
+
+Corner-point field grid (Norne)
+-------------------------------
+
+``example_pedfm_norne.m``: a geothermal doublet in a sector of the Norne field
+model (a faulted corner-point grid, downloaded by MRST's dataset manager on
+first use), with two conduit fractures and a sealing barrier that cross the
+faults.  The whole chain runs on the corner-point grid: ``edfmFractureGrid``,
+``edfmFracFracNNC`` and ``pedfmProjectionNNC`` with seal priority for the
+barrier.  Over 30 years the barrier leaks under EDFM (the producer cools by
+8 degC) and seals under pEDFM (1.5 degC).  It takes about four minutes;
+``useSector = false`` runs the whole field.

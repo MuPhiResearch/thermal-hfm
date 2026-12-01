@@ -6,19 +6,20 @@ Overview
 
 The **thermal-hfm** module simulates geothermal flow and heat transport
 (pressure, temperature, and optionally salinity) through fractured reservoirs
-in **MRST 2026a**.  It supports single-phase liquid water and H2O + NaCl brine
-on the fracture grid.  It couples two existing MRST modules:
+in **MRST 2026a**, on Cartesian and corner-point grids.  It supports
+single-phase liquid water and H2O + NaCl brine.  It couples two existing MRST modules:
 
 - **geothermal**: the energy-balance equation, thermal rock and fluid
   properties, and the ``GeothermalModel`` base class.
-- **hfm / shale**: embedded-fracture grid generation, fracture/matrix
-  intersection geometry, and Non-Neighbouring Connection (NNC) computation,
-  including the projection-based (pEDFM) connections.
+- **hfm / shale**: embedded-fracture grid structures and the
+  fracture/matrix Non-Neighbouring Connections (NNCs).
 
-It bridges the two by computing the thermal NNC transmissibilities, providing
-a single EDFM/pEDFM-aware model class (``GeothermalHFMModel``), and supplying
-state functions that handle the extended connectivity (regular faces plus
-NNCs) that fractured grids require.
+It bridges the two by gridding fractures on general (including corner-point)
+grids, building the projection-based (pEDFM) connections, computing the
+thermal NNC transmissibilities, providing a single EDFM/pEDFM-aware model
+class (``GeothermalHFMModel``), and supplying state functions that handle the
+extended connectivity (regular faces plus NNCs) that fractured grids
+require.
 
 
 Embedded discrete fracture model (EDFM)
@@ -39,8 +40,8 @@ The governing geometric quantity is the **Contact Index (CI)**:
    \CI = \frac{A_{\mathrm{intersection}}}{d_{\mathrm{avg}}}
 
 where :math:`A_{\mathrm{intersection}}` is the fracture/cell intersection area
-and :math:`d_{\mathrm{avg}}` is the volume-weighted average normal distance
-from the matrix cell to the fracture plane.  An NNC flow transmissibility is
+and :math:`d_{\mathrm{avg}}` (written :math:`\langle d \rangle` below) is the
+volume-averaged normal distance from the matrix cell to the fracture plane.  An NNC flow transmissibility is
 :math:`T = \CI \, k`, and the thermal NNC transmissibility uses the effective
 rock or fluid conductivity in place of permeability.
 
@@ -55,36 +56,65 @@ invisible to the flow field.
 Projection-based EDFM (pEDFM)
 -----------------------------
 
-The projection-based extension (Ţene et al., 2017) removes this limitation in
-three steps:
+The projection-based extension (Ţene et al., 2017) removes this limitation.
+thermal-hfm builds it in the original formulation (Ţene et al., 2017, Eq. 10),
+with the choice of projection faces and the :math:`\alpha = 1` rule of
+HosseiniMehr et al. (2022, Sec. 5), in ``pedfmProjectionNNC``:
 
-1. identify the matrix faces that an interior fracture projects onto (the
-   faces between the host cell and its neighbours);
-2. **reduce** the matrix/matrix transmissibility of each such face by the
-   projected fracture area; and
-3. add a **projected fracture/matrix** NNC that carries the displaced flux.
+1. **Host links.**  A fracture cell :math:`f` inside matrix cell :math:`i` is
+   connected to :math:`i` over its *one-sided* area,
+   :math:`\CI_{if} = A_{if} / \langle d \rangle_{if}`; the far side is carried
+   by the projections.
+2. **Projection links.**  For every face of :math:`i` whose neighbour
+   :math:`j` has its centroid across the fracture plate (the plate crosses the
+   segment joining the two centroids), :math:`f` is connected to :math:`j` over
+   the projected area, :math:`\CI_{jf} = A_{if} \, |\mathbf{n}_{\mathrm{face}}
+   \cdot \mathbf{n}_f| / \langle d \rangle_{jf}`.
+3. **Closed faces.**  The matrix/matrix connection through each such face is
+   removed (:math:`\alpha = 1`): the fracture replaces it.
 
-The reduction is purely geometric.  Its multiplier is
-:math:`(A_{\mathrm{face}} - A_{\mathrm{proj}})/A_{\mathrm{face}}`, with no
-permeability term, so it is applied identically whether the fracture is a
-conduit or a barrier.  It only *matters* for barriers.  For a conductive
-fracture the displaced flux re-enters through the high-permeability fracture
-and the two effects nearly cancel, so pEDFM reproduces EDFM.  For a barrier
-there is no bypass, so the reduction correctly seals the matrix.
+Flow uses the harmonic mean of the two cells' permeabilities on every link.
+For a conductive fracture the flow that the closed faces no longer carry goes
+through the fracture, so pEDFM stays close to EDFM; for a barrier there is no
+way through, and the matrix is sealed.
 
 .. note::
 
-   The projection adjusts the same connection geometry that both the mass and
-   the energy equations use.  The area-reduction multiplier (``transmultEDFM``
-   on boundary fractures, ``transmultpEDFM`` on projected interior fractures)
-   is therefore applied to the **conductive heat** and **molecular-diffusion**
-   transmissibilities exactly as it is to fluid flow, following the coupled
-   mass/energy finite-volume formulation of HosseiniMehr et al. (2022).  The
-   fracture-covered face area carries its cross-fracture conduction through the
-   fracture/matrix heat NNCs, which avoids double-counting the conduction path.
-   Because that heat NNC is weighted by thermal conductivity rather than
-   permeability, a flow **barrier still conducts heat**, as it should
-   physically.
+   Flow, heat conduction and molecular diffusion share **one connection
+   list**: the same closed faces and the same geometric connectivity index on
+   every link, with permeability, effective conductivity or diffusivity
+   averaged per link (HosseiniMehr et al., 2022).  Heat uses the harmonic mean
+   of the *combined* (rock + fluid) effective conductivity (HosseiniMehr et
+   al., 2022, Eq. 54).  A flow barrier therefore conducts heat like the rock it
+   replaces, as it should physically.
+
+**Seal priority** (optional, beyond the papers).  An open fracture that shares
+matrix cells with a sealing one projects straight across the seal; with a
+domain-wide seal it carried 76–106% of the unfractured flow in a test.
+Fractures flagged with ``pedfmProjectionNNC(G, 'sealed', flags)`` take
+priority: on the faces they cross, the projected links of *other* fractures
+carry no flow (they still conduct heat).  The flagged fracture keeps its own
+links, so a "seal" with permeability close to the matrix's still behaves like
+the matrix.  Without flags, the original formulation is used unchanged.
+
+
+Corner-point grids
+------------------
+
+The fracture preprocessing works on any grid with ``computeGeometry``
+geometry, including corner-point grids from ``processGRDECL`` with faults
+(MRST 2026a's ``EDFMgrid_CornerPoint`` drops every fracture):
+
+- ``edfmFractureGrid`` cuts each fracture plate by the matrix cells.  The
+  plane cuts each face once, and crossing points are computed once per grid
+  edge, so neighbouring cells share their cuts and the fracture grid tiles the
+  plate without gaps, overlaps or T-junctions, also across faults.
+- ``edfmFracFracNNC`` connects intersecting fractures with the hfm formula; it
+  accepts the fracture cells with collinear vertices that a conforming grid
+  needs next to faults.
+- :math:`\langle d \rangle` is integrated exactly over each cell's true shape
+  (sampling its bounding box, as hfm does, is off by up to 80% on a cell with
+  39-degree pillars).
 
 
 Overall workflow
@@ -92,19 +122,20 @@ Overall workflow
 
 A typical simulation involves the following steps.
 
-**1. Grid generation.**  Create a Cartesian matrix grid, define fracture
-planes (corner points, aperture, porosity, permeability), and embed them into
-the global grid.
+**1. Grid generation.**  Create the matrix grid (Cartesian, or corner-point
+from ``processGRDECL``), define fracture planes (vertices, aperture, porosity,
+permeability), and embed them into the global grid.
 
 - 2D: ``processFracture2D`` |rarr| ``CIcalculator2D`` |rarr| ``gridFracture2D``
-- 3D: ``EDFMshalegrid`` or ``preProcessingFractures`` |rarr| ``assembleGlobalGrid``
+- 3D: ``edfmFractureGrid`` (any grid; ``EDFMshalegrid`` also works on
+  Cartesian grids)
 
-**2. NNC computation (flow).**  Compute fracture/matrix and fracture/fracture
-flow NNCs.
+**2. Connections (flow).**  Compute fracture/matrix and fracture/fracture
+connections, and for pEDFM the projection.
 
 - 2D: ``defineNNCandTrans``
-- 3D: ``fracturematrixShaleNNC3D`` |rarr| ``fracturefractureShaleNNCs3D``
-- pEDFM: additionally ``pMatFracNNCs3D`` (this is what makes a grid "pEDFM")
+- 3D: ``fracturematrixShaleNNC3D`` |rarr| ``edfmFracFracNNC``
+- pEDFM: then ``pedfmProjectionNNC`` (this is what makes a grid "pEDFM")
 
 **3. Thermal properties.**  Attach thermal conductivities and heat capacities
 to rock and fluid with MRST's ``addThermalRockProps`` and
@@ -116,11 +147,11 @@ fluid heat NNC transmissibilities and store the CI for dynamic updates.
 
 **5. Model construction.**  Create a ``GeothermalHFMModel``.  Its
 ``fractureMethod`` property (``'auto'``, ``'edfm'``, or ``'pedfm'``) selects
-the operator builder, ``setupEDFMOperatorsTPFA`` or ``setupPEDFMOpsTPFA``,
-which assembles the extended neighbour list, applies the flow and thermal
-multipliers, and appends the NNC transmissibilities.  ``'auto'`` picks pEDFM
-when the grid carries ``G.nnc.pMMneighs`` (that is, ``pMatFracNNCs3D`` was
-run), and EDFM otherwise.
+how the operators are built: EDFM uses ``setupEDFMOperatorsTPFA``; pEDFM uses
+the same operators with the faces crossed by fractures closed and the
+projected links appended.  ``'auto'`` picks pEDFM when the grid carries
+``G.nnc.pFaces`` (that is, ``pedfmProjectionNNC`` was run), and EDFM
+otherwise.
 
 **6. Simulation.**  Define wells, schedule, and initial state, then run
 ``simulateScheduleAD``.
@@ -133,25 +164,22 @@ Design notes
 
 1. **One model class.**  EDFM and pEDFM are two configurations of a single
    ``GeothermalHFMModel``, not separate classes.  The choice is a property of
-   the *grid*, namely whether the projection preprocessing (``pMatFracNNCs3D``)
-   has run and left ``G.nnc.pMMneighs``.  It is selected through the
-   ``fractureMethod`` property: ``'auto'`` detects it, while ``'edfm'`` and
-   ``'pedfm'`` force a choice (``'pedfm'`` raises an error when the projection data
-   is absent).  The dynamic state functions detect pEDFM the same way, so the
-   static and dynamic transmissibility paths agree by construction.
+   the *grid*, namely whether ``pedfmProjectionNNC`` has run and left
+   ``G.nnc.pFaces``.  It is selected through the ``fractureMethod`` property:
+   ``'auto'`` detects it, while ``'edfm'`` and ``'pedfm'`` force a choice
+   (``'pedfm'`` raises an error when the projection data is absent).  Grids
+   with the shale module's ``pMatFracNNCs3D`` projection are rejected.
 
-2. **Conduction and diffusion follow the flow connectivity.**  The geometric
-   area-reduction multiplier is applied to heat and molecular diffusion
-   exactly as to flow (HosseiniMehr et al., 2022).  It is the identity on
-   fracture-free and interior-fracture faces, so EDFM results are unchanged.
-   For pEDFM it removes the matrix/matrix conduction double-count, while the
-   fracture/matrix heat NNCs preserve cross-fracture conduction so barriers
-   still conduct heat.
+2. **One connection list.**  ``pedfmProjectionNNC`` stores, per NNC row, the
+   geometric connectivity index (``G.nnc.CI``) and the weights of the average
+   between the row's two cells (``G.nnc.wt``).  The static operators and the
+   dynamic state functions evaluate the same link
+   (``thermalHFMHarmonicLink``), so they agree by construction.
 
-3. **CI back-computation (3D).**  The 3D pipeline does not store CI directly.
-   It is back-computed from ``G.nnc.T`` via the inverse flow-transmissibility
-   relation and stored as ``G.nnc.CI_dyn`` for reuse by the dynamic state
-   functions.
+3. **CI back-computation (EDFM, 3D).**  Without ``pedfmProjectionNNC`` the 3D
+   pipeline does not store a CI per row; it is back-computed from ``G.nnc.T``
+   via the inverse flow-transmissibility relation and stored as
+   ``G.nnc.CI_dyn`` for the dynamic state functions.
 
 4. **Consistent property interface.**  Thermal conductivities are supplied
    through ``rock.lambdaR`` and ``fluid.lambdaF`` (the ``addThermalRockProps``

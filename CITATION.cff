@@ -5,8 +5,10 @@ abstract: >-
   A third-party module for the MATLAB Reservoir Simulation Toolbox (MRST) that
   simulates coupled flow and heat transport through fractured reservoirs using
   the Embedded Discrete Fracture Model (EDFM) and its projection-based
-  extension (pEDFM). It bridges MRST's geothermal and hfm/shale modules by
-  computing thermal non-neighbouring-connection (NNC) transmissibilities,
+  extension (pEDFM), on Cartesian and corner-point grids. It bridges MRST's
+  geothermal and hfm/shale modules by gridding fractures on general grids,
+  building pEDFM connections in their original formulation, computing thermal
+  non-neighbouring-connection (NNC) transmissibilities,
   providing a single EDFM/pEDFM-aware model class (GeothermalHFMModel), and
   supplying state functions for the extended connectivity that fractured grids
   require. Supports single-phase water and H2O + NaCl brine with the Spivey
@@ -29,8 +31,8 @@ authors:
   - family-names: "Maes"
     given-names: "Julien"
     affiliation: "Institute of GeoEnergy Engineering (IGE), School of Energy, Geoscience, Infrastructure & Society, Heriot-Watt University, Edinburgh, UK"
-version: "1.0.1"
-date-released: "2026-09-07"
+version: "1.0.2"
+date-released: "2026-12-01"
 doi: 10.5281/zenodo.22094685
 license: GPL-3.0-or-later
 repository-code: "https://github.com/MuPhiResearch/thermal-hfm"
@@ -43,5 +45,6 @@ keywords:
   - embedded discrete fracture model
   - EDFM
   - pEDFM
+  - corner-point grids
   - MRST
   - MATLAB

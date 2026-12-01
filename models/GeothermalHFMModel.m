@@ -255,9 +255,9 @@ classdef GeothermalHFMModel < GeothermalModel
         % DynamicTransmissibility builds its harmonic-average operator from
         % G.cells.faces (regular faces only) and produces G.faces.num
         % values, but operators.internalConn has length G.faces.num + nNNC.
-        % The EDFM-aware replacements handle NNCs correctly. They self-detect
-        % pEDFM (G.nnc.pMMneighs) internally, so this grouping is identical
-        % for EDFM and pEDFM.
+        % The EDFM-aware replacements handle NNCs correctly. They read the
+        % pEDFM data from the grid (G.nnc.pFaces, G.nnc.CI, G.nnc.wt), so this
+        % grouping is identical for EDFM and pEDFM.
 
             % Pre-build the geothermal flux discretization so the parent grouping
             % does not emit "Assuming default flux discretization": GeothermalModel

@@ -103,14 +103,12 @@ fprintf('  Frac 2 (CONDUIT 1):           perm = %g darcy\n',    fracplanes(2).pe
 fprintf('  Frac 3 (CONDUIT 2):           perm = %g darcy\n',    fracplanes(3).perm/darcy);
 fprintf('  Frac 4 (BARRIER 2, near prd): perm = %.1g darcy\n',  fracplanes(4).perm/darcy);
 
-%% 5. EDFM preprocessing (shale pipeline)
+%% 5. EDFM preprocessing
 fprintf('\nRunning EDFM preprocessing...\n');
-[G, fracplanes] = EDFMshalegrid(G, fracplanes, ...
-    'Tolerance', tol, 'plotgrid', false, ...
-    'fracturelist', 1:numel(fracplanes));
+[G, fracplanes] = edfmFractureGrid(G, fracplanes, 'Tolerance', tol);
 
 G = fracturematrixShaleNNC3D(G, tol);
-[G, fracplanes] = fracturefractureShaleNNCs3D(G, fracplanes, tol);
+[G, fracplanes] = edfmFracFracNNC(G, fracplanes, 'Tolerance', tol);
 
 nMatrix = G.Matrix.cells.num;
 nFrac   = G.cells.num - nMatrix;
@@ -255,10 +253,9 @@ nM          = nMatrix;
 dT_thresh   = 5;    % cooling threshold [degC] for "activated" cell
 nSteps      = numel(states_pedfm);
 
-% Output directory for report-ready PDF figures.
-% Resolve from the module path (robust regardless of current directory).
-modDir = mrstPath('thermal-hfm');   % .../mrst-2026a/solvers/thermal-hfm
-figDir = fullfile(modDir, '..', '..', '..', 'report', 'figures');
+% Output directory for the exported figures (the system's temporary folder;
+% change figDir to keep them elsewhere).
+figDir = fullfile(tempdir, 'thermal-hfm', 'doublet');
 if ~exist(figDir, 'dir'), mkdir(figDir); end
 fprintf('\nSaving figures to: %s\n', figDir);
 
