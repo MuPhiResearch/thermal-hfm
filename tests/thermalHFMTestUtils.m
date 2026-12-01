@@ -9,24 +9,56 @@ classdef thermalHFMTestUtils
         end
 
         function G = buildPEDFM(dims, L, fracs, varargin)
-        % Cartesian matrix + fractures -> fracture-matrix, fracture-fracture and
-        % projected (pEDFM) connections. Matrix k = 100 mD, phi = 0.2.
+        % Cartesian box with fractures, through the thermal-hfm chain
+        % (see fractureChain). Matrix k = 100 mD, phi = 0.2.
+            G = thermalHFMTestUtils.fractureChain(computeGeometry(cartGrid(dims, L)), fracs, varargin{:});
+        end
+
+        function G = fractureChain(G, fracs, varargin)
+        % matrix grid + fractures -> fracture grid, fracture-matrix,
+        % fracture-fracture and projected (pEDFM) connections:
+        %   edfmFractureGrid -> fracturematrixShaleNNC3D -> edfmFracFracNNC
+        %   -> pedfmProjectionNNC
             opt = struct('tol', 1e-3, 'km', 100*milli*darcy, 'projection', true, 'sealed', []);
             opt = merge_options(opt, varargin{:});
-            G = computeGeometry(cartGrid(dims, L));
             G.rock = makeShaleRock(G, opt.km, 0.2);
-            [G, fp] = EDFMshalegrid(G, fracs, 'Tolerance', opt.tol, 'Verbose', false);
+            [G, fp] = edfmFractureGrid(G, fracs, 'Tolerance', opt.tol, 'Verbose', false);
             evalc('G = fracturematrixShaleNNC3D(G, opt.tol);');
             if numel(fracs) > 1
-                evalc('[G, ~] = fracturefractureShaleNNCs3D(G, fp, opt.tol, ''Verbose'', false);');
+                G = edfmFracFracNNC(G, fp, 'Tolerance', opt.tol, 'Verbose', false);
             end
             if opt.projection
                 G = pedfmProjectionNNC(G, 'sealed', opt.sealed);
             end
         end
 
+        function G = cornerPointBox(dims, L, varargin)
+        % corner-point grid (processGRDECL) of the box [0, L], deformed inside:
+        %   'tiltX'/'tiltY' - pillar tilt amplitude [m] (zero on the box faces)
+        %   'waveZ'         - undulation amplitude [m] of the inner layer surfaces
+        % Tilt in one direction keeps the faces planar; tilt in both and
+        % undulation make them non-planar.
+            opt = struct('tiltX', 0, 'tiltY', 0, 'waveZ', 0);
+            opt = merge_options(opt, varargin{:});
+            nx = dims(1); ny = dims(2); nz = dims(3);
+            xs = linspace(0, L(1), nx + 1); ys = linspace(0, L(2), ny + 1); zs = linspace(0, L(3), nz + 1);
+            [X, Y] = ndgrid(xs, ys);
+            ax = opt.tiltX * sin(pi * X / L(1)); ay = opt.tiltY * sin(pi * Y / L(2));
+            top = [X(:) + ax(:), Y(:) + ay(:), zeros(numel(X), 1)];
+            bot = [X(:) - ax(:), Y(:) - ay(:), L(3) * ones(numel(X), 1)];
+            gd.cartDims = [nx ny nz];
+            gd.COORD = reshape([top bot]', [], 1);
+            [i, j, k] = ndgrid(1:2*nx, 1:2*ny, 1:2*nz);
+            ip = floor(i / 2) + 1; jp = floor(j / 2) + 1; ks = floor(k / 2) + 1;   % pillar / surface of each corner
+            inner = ks > 1 & ks < nz + 1;
+            Z = zs(ks) + inner .* opt.waveZ .* sin(pi * xs(ip) / L(1)) .* sin(pi * ys(jp) / L(2));
+            gd.ZCORN = Z(:);
+            gd.ACTNUM = ones(nx * ny * nz, 1, 'int32');
+            G = computeGeometry(processGRDECL(gd));
+        end
+
         function fr = plate(P, k, varargin)
-        % fracture plane struct for EDFMshalegrid
+        % fracture plane struct for edfmFractureGrid
             opt = struct('aperture', 0.04, 'poro', 0.2);
             opt = merge_options(opt, varargin{:});
             fr = struct('points', P, 'aperture', opt.aperture, 'poro', opt.poro, 'perm', k);
@@ -74,7 +106,9 @@ classdef thermalHFMTestUtils
             cw = sum(fn(w, :), 2); ce = sum(fn(e, :), 2);
             A = A + sparse(cw, cw, Tface(w), nc, nc) + sparse(ce, ce, Tface(e), nc, nc);
             A = A + 1e-30 * speye(nc);                     % isolated cells (no links) stay solvable
+            ws = warning('off', 'MATLAB:nearlySingularMatrix');   % seals: T ~ 1e-25
             x = A \ accumarray(cw, Tface(w), [nc 1]);
+            warning(ws);
             q = sum(Tface(e) .* x(ce));
         end
 

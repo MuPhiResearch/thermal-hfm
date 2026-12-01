@@ -7,9 +7,10 @@ function [G, report] = pedfmProjectionNNC(G, varargin)
 %
 % DESCRIPTION:
 %   Call once the fracture grid and the fracture-matrix NNCs exist, and after
-%   the fracture-fracture NNCs if there are any, e.g.
-%       EDFMshalegrid -> fracturematrixShaleNNC3D -> fracturefractureShaleNNCs3D
+%   the fracture-fracture NNCs if there are any:
+%       edfmFractureGrid -> fracturematrixShaleNNC3D -> edfmFracFracNNC
 %       -> pedfmProjectionNNC -> computeThermalNNCTransFracMatrix
+%   (on Cartesian grids EDFMshalegrid and fracturefractureShaleNNCs3D work too).
 %
 %   The connections follow Tene et al. (2017, Eq. 10), with the generic choice
 %   of projection interfaces and the alpha = 1 rule of HosseiniMehr et al.
@@ -51,8 +52,8 @@ function [G, report] = pedfmProjectionNNC(G, varargin)
 %   G with G.nnc rows for the projected links appended (type 'fracpmat'), the
 %   fracture-matrix rows recomputed, and per row:
 %     G.nnc.CI      geometric connectivity index [m]
-%     G.nnc.wt      [n x 2] averaging weights (ones: harmonic mean; pore volumes:
-%                   the PV-weighted mean of the hfm fracture-fracture rows)
+%     G.nnc.wt      [n x 2] weights of the link between the row's two cells
+%                   (ones: harmonic mean; see thermalHFMHarmonicLink)
 %     G.nnc.noflow  true where seal priority removes the flow
 %     G.nnc.face    matrix face of a projected row (0 otherwise)
 %   and G.nnc.pFaces (faces crossed by a fracture, alpha = 1),
@@ -98,11 +99,23 @@ function [G, report] = pedfmProjectionNNC(G, varargin)
         'G.nnc.T has %d entries for %d NNC rows.', numel(T), n0);
     T(fm) = link(CI(fm), k(c(:, 1)), k(c(:, 2)));
 
-    % --- fracture-fracture rows (hfm star-delta): keep T, store a geometric CI
+    % --- fracture-fracture rows: T = Ti*Tj/(Ti + Tj) with Ti = k_i*c_i. With the
+    % half connectivities c_i from edfmFracFracNNC this is the weighted link
+    % with CI = c1*c2/(c1 + c2) and weights [c2 c1]/(c1 + c2), exact for heat
+    % and diffusion too; rows from fracturefractureShaleNNCs3D keep their T and
+    % get CI = T / K_h(k1, k2).
     ff = find(strcmp(type, 'fracfrac'));
     if ~isempty(ff)
         cf = double(G.nnc.cells(ff, :));
-        CI(ff) = T(ff) ./ link(ones(numel(ff), 1), k(cf(:, 1)), k(cf(:, 2)));
+        h = nan(numel(ff), 2);
+        if isfield(G.nnc, 'halfCI'), h = G.nnc.halfCI(ff, :); end
+        geo = all(isfinite(h), 2);
+        c1 = h(geo, 1); c2 = h(geo, 2); r = ff(geo);
+        CI(r) = c1 .* c2 ./ (c1 + c2);
+        wt(r, :) = [c2, c1] ./ (c1 + c2);
+        T(r) = thermalHFMHarmonicLink(CI(r), wt(r, :), k(cf(geo, 1)), k(cf(geo, 2)));
+        r = ff(~geo);
+        CI(r) = T(r) ./ link(ones(numel(r), 1), k(cf(~geo, 1)), k(cf(~geo, 2)));
     end
 
     % --- projections (interior fracture cells only) --------------------------
@@ -154,9 +167,13 @@ function [G, report] = pedfmProjectionNNC(G, varargin)
     G.nnc.face   = [zeros(n0, 1); P(:, 3)];
     G.nnc.pFaces = pFaces;
     G.nnc.sealFaces = sealFaces;
+    fl = {'T', 'type', 'area', 'CI', 'wt', 'noflow', 'face'};
+    if isfield(G.nnc, 'halfCI')
+        G.nnc.halfCI = [G.nnc.halfCI; nan(nP, 2)];
+        fl{end + 1} = 'halfCI';
+    end
 
     n = size(G.nnc.cells, 1);
-    fl = {'T', 'type', 'area', 'CI', 'wt', 'noflow', 'face'};
     for q = 1:numel(fl)
         assert(size(G.nnc.(fl{q}), 1) == n, 'pedfmProjectionNNC:align', 'G.nnc.%s is not row-aligned.', fl{q});
     end
@@ -211,13 +228,4 @@ function hit = segmentCrossesPlate(a, b, pp, tol)
         dEdge(e) = dot(cross(w, q - V(e, :)), pp.normal) / norm(w);
     end
     hit = all(dEdge > tol) || all(dEdge < -tol);
-end
-
-function n = newellNormal(V)
-    n = [0 0 0]; m = size(V, 1);
-    for e = 1:m
-        a = V(e, :); b = V(mod(e, m) + 1, :);
-        n = n + [(a(2) - b(2)) * (a(3) + b(3)), (a(3) - b(3)) * (a(1) + b(1)), (a(1) - b(1)) * (a(2) + b(2))];
-    end
-    n = n / norm(n);
 end
