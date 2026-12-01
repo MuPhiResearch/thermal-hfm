@@ -158,13 +158,11 @@ end
 lambdaF_eff = lambdaF .* pv ./ vol;
 
 if rowWeights
-    % --- pEDFM pipeline: weighted harmonic mean of the EFFECTIVE
-    % conductivities with the stored weights (ones: the harmonic mean of
-    % HosseiniMehr et al. 2022, Eq. 54). A cell without solid (or pore)
-    % volume has zero effective conductivity, so 1/0 = Inf gives a zero
-    % transmissibility, not NaN.
-    G.nnc.transHr = thermalHFMHarmonicLink(CI, G.nnc.wt, lambdaR_eff(c1), lambdaR_eff(c2));
-    G.nnc.transHf = thermalHFMHarmonicLink(CI, G.nnc.wt, lambdaF_eff(c1), lambdaF_eff(c2));
+    % --- pEDFM pipeline: harmonic mean (stored weights) of the COMBINED
+    % effective conductivity, split between the rock and fluid channels
+    % (HosseiniMehr et al. 2022, Eq. 54; see thermalHFMHeatLinks).
+    [G.nnc.transHr, G.nnc.transHf] = thermalHFMHeatLinks(CI, G.nnc.wt, ...
+        lambdaR_eff(c1), lambdaR_eff(c2), lambdaF_eff(c1), lambdaF_eff(c2));
 else
     % --- Rock thermal transmissibility ---
     % HTr = CI * (solid1 + solid2) / (solid1/lambdaR1 + solid2/lambdaR2)

@@ -23,8 +23,9 @@ classdef TestSealPriority < matlab.unittest.TestCase
 
     methods (Test)
         function parallelOpenFractureDoesNotBypassSeal(tc, openFracture)
+            % what crosses is the seal's own links (k_f = 1e-12 k_m)
             q = tc.fluxAcross(openFracture);
-            tc.verifyLessThan(q, 1e-10);
+            tc.verifyLessThan(q, 1e-8);
         end
 
         function crossingOpenFractureStillConnects(tc)
@@ -33,11 +34,14 @@ classdef TestSealPriority < matlab.unittest.TestCase
                 'An open fracture crossing the seal must still let flow through.');
         end
 
-        function noFlowOnlyOnSealFaces(tc)
+        function noFlowOnlyOnOtherFracturesThroughSealFaces(tc)
             [~, G] = tc.fluxAcross([46 0.001 46 99.999]);
             proj = G.nnc.face > 0;
-            tc.verifyTrue(all(G.nnc.noflow == (proj & ismember(G.nnc.face, G.nnc.sealFaces))));
+            S = G.FracGrid.Frac1;                       % the flagged seal
+            ofSeal = G.nnc.cells(:, 2) >= S.cells.start & G.nnc.cells(:, 2) < S.cells.start + S.cells.num;
+            tc.verifyTrue(all(G.nnc.noflow == (proj & ~ofSeal & ismember(G.nnc.face, G.nnc.sealFaces))));
             tc.verifyTrue(all(G.nnc.T(G.nnc.noflow) == 0));
+            tc.verifyTrue(all(G.nnc.T(proj & ofSeal) > 0), 'the seal keeps its own links');
             tc.verifyTrue(all(ismember(G.nnc.sealFaces, G.nnc.pFaces)));
         end
     end

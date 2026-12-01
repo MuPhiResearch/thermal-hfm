@@ -80,6 +80,10 @@ classdef EDFMDynamicHeatTransmissibility < StateFunction
             % getEvaluatedDependencies can read it from state.FluxDisc,
             % matching the pattern used by DynamicTransmissibility.
             prop = prop.dependsOn(prop.conductivity_name);
+            if isfield(model.G.nnc, 'wt')
+                % pEDFM NNC links use the combined (rock + fluid) conductivity
+                prop = prop.dependsOn({'RockThermalConductivity', 'FluidThermalConductivity'});
+            end
 
             % Pre-build geometry-only operators from G.cells.faces
             prop.twoPointOperator    = buildTwoPointOp(model.G);
@@ -150,14 +154,19 @@ classdef EDFMDynamicHeatTransmissibility < StateFunction
             CI = G.nnc.CI_dyn;          % geometric contact indicator
 
             if isfield(G.nnc, 'wt')
-                % pEDFM grid: weighted harmonic mean of the effective
-                % conductivities with the stored weights, in product form so
-                % a zero conductivity (no solid in a pure-fluid fracture)
-                % gives a zero link without Inf in the derivatives.
+                % pEDFM grid: harmonic mean of the combined effective
+                % conductivity, split between the rock and fluid channels
+                % (thermalHFMHeatLinks, shared with the static preprocessing).
                 % Seal priority does not apply: a seal conducts heat.
-                Th_nnc = thermalHFMHarmonicLink(CI, G.nnc.wt, ...
-                    lambda_eff(c1), lambda_eff(c2));
-                Th = [Th_faces; Th_nnc];
+                [LR, LF] = prop.getEvaluatedDependencies(state, ...
+                    'RockThermalConductivity', 'FluidThermalConductivity');
+                [Thr_nnc, Thf_nnc] = thermalHFMHeatLinks(CI, G.nnc.wt, ...
+                    LR(c1), LR(c2), LF(c1), LF(c2));
+                if prop.use_pore_volume
+                    Th = [Th_faces; Thf_nnc];
+                else
+                    Th = [Th_faces; Thr_nnc];
+                end
                 return
             end
 

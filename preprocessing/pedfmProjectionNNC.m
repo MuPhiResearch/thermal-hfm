@@ -23,12 +23,14 @@ function [G, report] = pedfmProjectionNNC(G, varargin)
 %      cell centroids), f is connected to j:
 %          T_jf = K_h(k_j, k_f) * A_if * |n_face . n_f| / <d>_jf,
 %      and the matrix-matrix connection through that face is removed (alpha = 1).
-%   3. Seal priority (an extension beyond the papers, also used by the
-%      thermal-hfm datasets for tight faults): no projected link through a face
-%      crossed by a SEALED fracture carries flow. Without it, an open fracture
+%   3. Seal priority (optional, beyond the papers; off unless fractures are
+%      flagged with 'sealed'): on a face crossed by a flagged seal, the projected
+%      links of OTHER fractures carry no flow. Without it, an open fracture
 %      sharing matrix cells with a seal carries flow straight across the seal
 %      (76-106% of the unfractured flow in a test with a domain-wide seal). The
-%      links keep their geometric connectivity, so heat still conducts.
+%      seal's own links keep their flow (K_h * CI), so a flagged fracture with
+%      k_f close to k_m still behaves like the matrix, and every link keeps its
+%      geometric connectivity, so heat still conducts.
 %
 %   <d> is the volume-averaged distance from a matrix cell to the fracture plane
 %   and K_h(a, b) = 2/(1/a + 1/b). Heat conduction uses the same connectivity
@@ -40,8 +42,9 @@ function [G, report] = pedfmProjectionNNC(G, varargin)
 %   (transmultEDFM).
 %
 % OPTIONAL PARAMETERS:
-%   'sealed'    - logical per fracture plane (index as in fracplanes). Default:
-%                 a fracture cell is sealed where k_f < k of its host matrix cell.
+%   'sealed'    - logical per fracture plane (index as in fracplanes) marking
+%                 the seals for seal priority. Default: none, i.e. the original
+%                 formulation without seal priority.
 %   'Tolerance' - geometric tolerance [m] (default 1e-6 times the domain size).
 %
 % RETURNS:
@@ -53,7 +56,7 @@ function [G, report] = pedfmProjectionNNC(G, varargin)
 %     G.nnc.noflow  true where seal priority removes the flow
 %     G.nnc.face    matrix face of a projected row (0 otherwise)
 %   and G.nnc.pFaces (faces crossed by a fracture, alpha = 1),
-%   G.nnc.sealFaces (faces crossed by a sealed fracture).
+%   G.nnc.sealFaces (faces crossed by a flagged seal; empty without flags).
 %   report: counts.
 %
 % SEE ALSO:
@@ -80,7 +83,7 @@ function [G, report] = pedfmProjectionNNC(G, varargin)
     % --- fracture plates: plane and polygon for every fracture cell ---------
     [plateOf, plates] = fracturePlates(G);
     plateNormal = vertcat(plates.normal); platePoint = vertcat(plates.point);
-    isSealedCell = sealedCells(G, plateOf, plates, opt.sealed, k);
+    isSealedCell = sealedCells(G, plateOf, plates, opt.sealed);
 
     % --- fracture-matrix rows: one-sided connectivity, harmonic averaging ---
     CI   = zeros(n0, 1);
@@ -133,7 +136,8 @@ function [G, report] = pedfmProjectionNNC(G, varargin)
     Aproj = Ahost .* abs(sum(nface .* npl, 2));
     dProj = pedfmAvgDistance(Gm, P(:, 1), npl, ppt);
     CIp   = Aproj ./ dProj;
-    noflowP = ismember(P(:, 3), sealFaces);
+    % seal priority: other fractures' links through a flagged seal's faces
+    noflowP = ismember(P(:, 3), sealFaces) & ~isSealedCell(P(:, 2));
     Tp    = link(CIp, k(P(:, 1)), k(P(:, 2)));
     Tp(noflowP) = 0;
 
@@ -175,22 +179,15 @@ function [plateOf, plates] = fracturePlates(G)
     end
 end
 
-function s = sealedCells(G, plateOf, plates, sealed, k)
-% sealed flag per fracture cell
+function s = sealedCells(G, plateOf, plates, sealed)
+% seal-priority flag per fracture cell (none unless fractures are flagged)
     s = false(G.cells.num, 1);
+    if isempty(sealed), return; end
     isF = plateOf > 0;
-    if ~isempty(sealed)
-        pl = [plates.plane];
-        s(isF) = logical(sealed(pl(plateOf(isF))));
-        return
-    end
-    % default: k_f below the permeability of the fracture cell's host matrix cell
-    host = zeros(G.cells.num, 1);
-    r = strncmp(G.nnc.type(:), 'fracmat', 7);
-    c = double(G.nnc.cells(r, :));
-    host(c(:, 2)) = c(:, 1);
-    f = find(isF & host > 0);
-    s(f) = k(f) < k(host(f));
+    pl = [plates.plane];
+    assert(numel(sealed) >= max(pl), 'pedfmProjectionNNC:sealed', ...
+        '''sealed'' needs one flag per fracture plane (%d given, plane %d used).', numel(sealed), max(pl));
+    s(isF) = logical(sealed(pl(plateOf(isF))));
 end
 
 function hit = segmentCrossesPlate(a, b, pp, tol)
