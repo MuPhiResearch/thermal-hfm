@@ -5,7 +5,7 @@ classdef TestPEDFMNNCInvariants < matlab.unittest.TestCase
 %   fractures 5 m apart, sharing many host cells) on a 10x10x5 box.
 
     properties
-        G
+        grid
     end
 
     methods (TestClassSetup)
@@ -14,40 +14,43 @@ classdef TestPEDFMNNCInvariants < matlab.unittest.TestCase
             U = thermalHFMTestUtils;
             fr = [U.plate([20 15 5; 20 15 45; 75 70 45; 75 70 5], 1*nano*darcy), ...
                   U.plate([35 25 5; 35 25 45; 85 75 45; 85 75 5], 10000*darcy, 'poro', 0.5)];
-            tc.G = U.buildPEDFM([10 10 5], [100 100 50], fr);
+            tc.grid = U.buildPEDFM([10 10 5], [100 100 50], fr);
         end
     end
 
     methods (Test)
         function everyFieldIsRowAligned(tc)
-            n = size(tc.G.nnc.cells, 1);
+            n = size(tc.grid.nnc.cells, 1);
             for f = {'T', 'type', 'area', 'CI', 'wt', 'noflow', 'face'}
-                tc.verifySize(tc.G.nnc.(f{1}), [n, size(tc.G.nnc.(f{1}), 2)], f{1});
+                tc.verifySize(tc.grid.nnc.(f{1}), [n, size(tc.grid.nnc.(f{1}), 2)], f{1});
             end
         end
 
         function transmissibilityFollowsItsRow(tc)
-            G = tc.G; k = G.rock.perm(:, 1); c = double(G.nnc.cells);
+            G = tc.grid; k = G.rock.perm(:, 1); c = double(G.nnc.cells);
             T = thermalHFMHarmonicLink(G.nnc.CI, G.nnc.wt, k(c(:, 1)), k(c(:, 2))) .* ~G.nnc.noflow;
             tc.verifyEqual(G.nnc.T(:), T, 'RelTol', 1e-12);
         end
 
         function hostLinksAreOneSided(tc)
-            % Tene et al. (2017, Eq. 10): CI = A / <d>, with <d> of the host cell
-            G = tc.G; r = find(strcmp(G.nnc.type, 'fracmat interior'));
-            r = r(1:min(40, end));
+            % Tene et al. (2017, Eq. 10): CI = A / <d>, with <d> of the host
+            % cell, checked against fine midpoint sampling of the (box) cell
+            G = tc.grid; r = find(strcmp(G.nnc.type, 'fracmat interior'));
+            r = r(1:min(25, end));
+            m = 80; s = ((1:m) - 0.5) / m; [a, b, w] = ndgrid(s, s, s); U = [a(:) b(:) w(:)];
             for q = r'
                 i = G.nnc.cells(q, 1); f = G.nnc.cells(q, 2);
                 P = tc.plateOf(f);
                 nrm = cross(P(2,:) - P(1,:), P(3,:) - P(1,:)); nrm = nrm / norm(nrm);
                 X = G.nodes.coords(gridCellNodes(G.Matrix, i), :);
-                d = calcdavg(X, nrm, P(1, :), 1e-9);
-                tc.verifyEqual(G.nnc.CI(q), G.nnc.area(q) / d, 'RelTol', 1e-9);
+                Q = min(X) + U .* (max(X) - min(X));
+                d = mean(abs((Q - P(1, :)) * nrm'));
+                tc.verifyEqual(G.nnc.CI(q), G.nnc.area(q) / d, 'RelTol', 1e-3);
             end
         end
 
         function projectedAreaIsCosineScaled(tc)
-            G = tc.G; r = find(G.nnc.face > 0);
+            G = tc.grid; r = find(G.nnc.face > 0);
             host = containers.Map('KeyType', 'double', 'ValueType', 'double');
             h = find(strcmp(G.nnc.type, 'fracmat interior'));
             for q = h', host(double(G.nnc.cells(q, 2))) = G.nnc.area(q); end
@@ -60,7 +63,7 @@ classdef TestPEDFMNNCInvariants < matlab.unittest.TestCase
         end
 
         function oneLinkPerFractureCellAndFace(tc)
-            G = tc.G; r = G.nnc.face > 0;
+            G = tc.grid; r = G.nnc.face > 0;
             key = [double(G.nnc.cells(r, 2)), G.nnc.face(r)];
             tc.verifyEqual(size(unique(key, 'rows'), 1), size(key, 1));
             tc.verifyTrue(all(ismember(G.nnc.face(r), G.nnc.pFaces)));
@@ -71,9 +74,9 @@ classdef TestPEDFMNNCInvariants < matlab.unittest.TestCase
 
     methods (Access = private)
         function P = plateOf(tc, f)
-            fn = fieldnames(tc.G.FracGrid);
+            fn = fieldnames(tc.grid.FracGrid);
             for q = 1:numel(fn)
-                F = tc.G.FracGrid.(fn{q});
+                F = tc.grid.FracGrid.(fn{q});
                 if f >= F.cells.start && f < F.cells.start + F.cells.num
                     P = F.points; return
                 end

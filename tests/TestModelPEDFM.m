@@ -2,7 +2,7 @@ classdef TestModelPEDFM < matlab.unittest.TestCase
 %TESTMODELPEDFM  GeothermalHFMModel on pedfmProjectionNNC grids.
 
     properties
-        G
+        grid
         fluid
     end
 
@@ -16,18 +16,18 @@ classdef TestModelPEDFM < matlab.unittest.TestCase
             G.rock = addThermalRockProps(G.rock, 'lambdaR', 2.0, 'rhoR', 2700, 'CpR', 880);
             fl = initSimpleADIFluid('phases', 'W', 'mu', 1e-3, 'rho', 1000, 'pRef', 100*barsa, 'c', 0, 'cR', 0);
             tc.fluid = addThermalFluidProps(fl, 'Cp', 4200, 'lambdaF', 0.6, 'useEOS', true);
-            tc.G = computeThermalNNCTransFracMatrix(G, G.rock, tc.fluid);
+            tc.grid = computeThermalNNCTransFracMatrix(G, G.rock, tc.fluid);
         end
     end
 
     methods (Test)
         function autoDetectsPEDFM(tc)
-            model = GeothermalHFMModel(tc.G, tc.G.rock, tc.fluid);
-            tc.verifyEqual(model.resolveFractureMethod(tc.G), 'pedfm');
+            model = GeothermalHFMModel(tc.grid, tc.grid.rock, tc.fluid);
+            tc.verifyEqual(model.resolveFractureMethod(tc.grid), 'pedfm');
         end
 
         function operatorsMatchTheGrid(tc)
-            G = tc.G;
+            G = tc.grid;
             model = GeothermalHFMModel(G, G.rock, tc.fluid, 'fractureMethod', 'pedfm');
             mult = pedfmFaceMultiplier(G, model.edfmTolerance);
             Tf = getFaceTransmissibility(G, G.rock) .* mult;
@@ -49,7 +49,7 @@ classdef TestModelPEDFM < matlab.unittest.TestCase
         end
 
         function shortSimulationRuns(tc)
-            G = tc.G; K0 = 273.15; pRef = 100*barsa;
+            G = tc.grid; K0 = 273.15; pRef = 100*barsa;
             model = GeothermalHFMModel(G, G.rock, tc.fluid);
             model.stepFunctionIsLinear = true;
             model.minimumTemperature = K0; model.maximumTemperature = K0 + 200;
