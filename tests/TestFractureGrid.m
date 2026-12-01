@@ -82,6 +82,23 @@ classdef TestFractureGrid < matlab.unittest.TestCase
             tc.verifyEqual(Gf.cells.num, G.cells.num + rep(1).cells + rep(3).cells);
         end
 
+        function plateConfinedToChosenCells(tc)
+            % 'cells': a plate through all five layers, allowed only in layers 2-4
+            U = thermalHFMTestUtils;
+            G = computeGeometry(cartGrid([10 10 5], [100 100 50]));
+            G.rock = makeShaleRock(G, 100*milli*darcy, 0.2);
+            P = [20 15 0; 20 15 50; 75 70 50; 75 70 0];
+            z = G.cells.centroids(:, 3); keep = z > 10 & z < 40;
+            [Ga, ~, ra] = edfmFractureGrid(G, U.plate(P, 1*darcy), 'Tolerance', 1e-3);
+            [Gb, ~, rb] = tc.verifyWarning(@() edfmFractureGrid(G, U.plate(P, 1*darcy), ...
+                'Tolerance', 1e-3, 'cells', keep), 'edfmFractureGrid:partial');
+            tc.verifyTrue(all(keep(Gb.FracGrid.Frac1.matrix_connection.cells)));
+            tc.verifyEqual(rb.area, 0.6 * ra.area, 'RelTol', 1e-10);
+            tc.verifyEqual(rb.components, 1);
+            hostA = Ga.FracGrid.Frac1.matrix_connection.cells;
+            tc.verifyEqual(sort(Gb.FracGrid.Frac1.matrix_connection.cells), sort(hostA(keep(hostA))));
+        end
+
         function plateOnFacesBelongsToNegativeSide(tc)
             % a plate on the layer boundary z = 20 belongs to the layer on the
             % negative side of its normal; the projection reaches the other

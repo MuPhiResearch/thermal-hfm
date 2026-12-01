@@ -16,7 +16,8 @@ Cartesian grids are those of the shale chain, with the exceptions listed under
   edge, so each plate becomes one conforming fracture grid without gaps,
   overlaps or T-junctions, also across faults. Plates may extend outside the
   grid; `report.coverage` says how much was kept, and a plate that cuts no
-  active cell is left out with a warning. Faces of faulted
+  active cell is left out with a warning. Option `'cells'` confines the plates
+  to chosen matrix cells (e.g. the reservoir layers of a dipping grid). Faces of faulted
   corner-point cells can miss each other by a few centimetres: on faults,
   `processGRDECL` places nodes on curved layer lines. Such cracks are closed
   within each cell.

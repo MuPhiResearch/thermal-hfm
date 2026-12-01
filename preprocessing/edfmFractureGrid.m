@@ -55,6 +55,10 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
 %                    1e-6 times the size of the grid).
 %   'fracturelist' - fractures to process (default: all not yet processed).
 %   'Verbose'      - one line per fracture (default: mrstVerbose).
+%   'cells'        - matrix cells the plates may cut (indices or a logical
+%                    mask; default all), e.g. the reservoir layers of a
+%                    corner-point grid, so that a vertical plate stops at the
+%                    layers it belongs to even where they dip.
 %
 % RETURNS:
 %   G          - global grid as from EDFMshalegrid: G.Matrix, G.FracGrid.FracN
@@ -79,9 +83,13 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
     Gm = G.Matrix;
     span = max(Gm.nodes.coords) - min(Gm.nodes.coords);
     opt = struct('Tolerance', 1e-6 * max(span), 'fracturelist', 1:numel(fracplanes), ...
-                 'Verbose', mrstVerbose);
+                 'Verbose', mrstVerbose, 'cells', []);
     opt = merge_options(opt, varargin{:});
     tol = opt.Tolerance;
+    allowed = true(Gm.cells.num, 1);
+    if ~isempty(opt.cells)
+        allowed(:) = false; allowed(opt.cells) = true;
+    end
 
     if ~isfield(fracplanes, 'processed'), [fracplanes.processed] = deal(false); end
     flist = reshape(opt.fracturelist, 1, []);
@@ -95,7 +103,7 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
         i = flist(q);
         [P, n] = checkPlate(fracplanes(i).points, tol, i);
         fracplanes(i).normal = n;
-        [F, rep] = plateGrid(Gm, topo, P, n, fracplanes(i).aperture, tol);
+        [F, rep] = plateGrid(Gm, topo, P, n, fracplanes(i).aperture, tol, allowed);
         rep.plane = i;
         report(q) = orderfields(rep, report);
         if rep.cells == 0
@@ -191,7 +199,7 @@ function [P, n] = checkPlate(P, tol, i)
 end
 
 % -------------------------------------------------------------------------
-function [F, rep] = plateGrid(Gm, topo, P, n, aperture, tol)
+function [F, rep] = plateGrid(Gm, topo, P, n, aperture, tol, allowed)
 % fracture grid of one plate
     p0 = mean(P, 1);
     e1 = P(2, :) - P(1, :); e1 = e1 - (e1 * n') * n; e1 = e1 / norm(e1);
@@ -207,7 +215,7 @@ function [F, rep] = plateGrid(Gm, topo, P, n, aperture, tol)
     s(abs(s) < tol) = 0;
     nNeg = accumarray(topo.cellOfNode, double(s(topo.cn) < 0), [Gm.cells.num 1]);
     lo = min(P, [], 1) - tol; hi = max(P, [], 1) + tol;
-    cand = find(nNeg > 0 & nNeg < topo.nNodes & all(topo.hi >= lo, 2) & all(topo.lo <= hi, 2));
+    cand = find(nNeg > 0 & nNeg < topo.nNodes & all(topo.hi >= lo, 2) & all(topo.lo <= hi, 2) & allowed);
     rep = struct('cells', 0, 'area', 0, 'coverage', 0, 'components', 0, 'openCuts', 0);
     F = [];
     if isempty(cand), return; end
