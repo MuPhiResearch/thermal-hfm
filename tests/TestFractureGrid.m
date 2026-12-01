@@ -163,6 +163,26 @@ classdef TestFractureGrid < matlab.unittest.TestCase
             tc.verifyEqual(sort(G.nnc.T(ff)), Ta .* Tb ./ (Ta + Tb), 'RelTol', 1e-12);
         end
 
+        function fracFracOneCellAgainstTwo(tc)
+            % one layer: the plate on y = 60 has one cell on the line, the
+            % diagonal plate two (the line is on their edge); either order
+            U = thermalHFMTestUtils;
+            kA = 1*darcy; kB = 5*darcy; wA = 0.04; wB = 0.01;
+            fr = [U.plate([10 60 1; 90 60 1; 90 60 9; 10 60 9], kB, 'aperture', wB), ...
+                  U.plate([20 15 1; 20 15 9; 75 70 9; 75 70 1], kA, 'aperture', wA)];
+            Ta = kB * wB * 8 / 2.5; Tb = kA * wA * 8 / (sqrt(50) / 4);
+            for order = {[1 2], [2 1]}
+                G = computeGeometry(cartGrid([10 10 1], [100 100 10]));
+                G.rock = makeShaleRock(G, 100*milli*darcy, 0.2);
+                [G, fp] = edfmFractureGrid(G, fr(order{1}), 'Tolerance', 1e-3);
+                [G, ~, rep] = edfmFracFracNNC(G, fp, 'Tolerance', 1e-3);
+                ff = strcmp(G.nnc.type, 'fracfrac');
+                tc.verifyEqual(rep.length, 8, 'RelTol', 1e-12);
+                tc.verifyEqual(G.nnc.T(ff), repmat(Ta * Tb / (Ta + Tb), 2, 1), 'RelTol', 1e-12);
+                tc.verifyEqual(size(G.nnc.halfCI), [size(G.nnc.cells, 1), 2]);
+            end
+        end
+
         function shaleChainStillWorks(tc)
             % EDFMshalegrid + fracturefractureShaleNNCs3D: the projection keeps
             % their fracture-fracture T and every row follows its CI and weights

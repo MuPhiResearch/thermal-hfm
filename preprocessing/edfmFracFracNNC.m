@@ -92,7 +92,9 @@ function [G, fracplanes, report] = edfmFracFracNNC(G, fracplanes, varargin)
             if isempty(p), continue; end
             p = p(:); q = q(:);
             ix = sub2ind(size(hi), p, q);
-            s0 = lo(ix); L = hi(ix) - s0;
+            % columns, also when one plate has a single cell on the line
+            % (lo and hi are then vectors and keep their own orientation)
+            s0 = reshape(lo(ix), [], 1); L = reshape(hi(ix), [], 1) - s0;
             da = arrayfun(@(k) sideDistance(A, ci(p(k)), x0, t, s0(k), s0(k) + L(k), tol), (1:numel(p))');
             db = arrayfun(@(k) sideDistance(B, cj(q(k)), x0, t, s0(k), s0(k) + L(k), tol), (1:numel(p))');
             ok = da > 0 & db > 0;
