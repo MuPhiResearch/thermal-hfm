@@ -6,6 +6,7 @@ classdef GeothermalHFMModel < GeothermalModel
 %   model = GeothermalHFMModel(G, rock, fluid, compFluid)          % auto + EOS
 %   model = GeothermalHFMModel(..., 'fractureMethod', 'edfm')      % force EDFM
 %   model = GeothermalHFMModel(..., 'fractureMethod', 'pedfm')     % force pEDFM
+%   model = GeothermalHFMModel(..., 'faceMultiplier', m)           % e.g. faults
 %
 % DESCRIPTION:
 %   Single model class for geothermal flow and heat transfer through
@@ -24,6 +25,12 @@ classdef GeothermalHFMModel < GeothermalModel
 %                         error if the grid lacks the projection data.
 %   Grids built with the shale module's pMatFracNNCs3D are rejected: thermal-hfm
 %   builds pEDFM connections with pedfmProjectionNNC (original formulation).
+%
+%   faceMultiplier (optional) multiplies the FLOW transmissibility of matrix
+%   faces, one value per face of G.Matrix (or of G), e.g. fault transmissibility
+%   multipliers or a vertical-to-horizontal permeability ratio on the top and
+%   bottom faces of a corner-point grid. Heat conduction and diffusion are not
+%   multiplied.
 %
 %   Flow, heat conduction and molecular diffusion share one connection list
 %   (HosseiniMehr et al. 2022): the same face multiplier (pedfmFaceMultiplier)
@@ -58,6 +65,8 @@ classdef GeothermalHFMModel < GeothermalModel
         edfmTolerance = 1e-5;
         % Fracture discretization method: 'auto' | 'edfm' | 'pedfm'
         fractureMethod = 'auto';
+        % Flow transmissibility multiplier per matrix face ([] = none)
+        faceMultiplier = [];
     end
 
     methods
@@ -73,14 +82,18 @@ classdef GeothermalHFMModel < GeothermalModel
         % the super-call, so this is the correct pattern).
 
             method = 'auto';
+            mult   = [];
             keep   = {};
             i = 1;
             while i <= numel(varargin)
-                if (ischar(varargin{i}) || isstring(varargin{i})) ...
-                        && strcmpi(varargin{i}, 'fractureMethod') ...
-                        && i < numel(varargin)
+                isKey = @(k) (ischar(varargin{i}) || isstring(varargin{i})) ...
+                        && strcmpi(varargin{i}, k) && i < numel(varargin);
+                if isKey('fractureMethod')
                     method = validatestring(lower(char(varargin{i+1})), ...
                         {'auto', 'edfm', 'pedfm'});
+                    i = i + 2;
+                elseif isKey('faceMultiplier')
+                    mult = varargin{i+1};
                     i = i + 2;
                 else
                     keep{end+1} = varargin{i}; %#ok<AGROW>
@@ -91,11 +104,28 @@ classdef GeothermalHFMModel < GeothermalModel
             % Parent constructor (runs setupOperators() once under 'auto')
             model = model@GeothermalModel(G, rock, fluid, keep{:});
 
-            % Honor an explicit method with a single operator rebuild
-            if ~strcmpi(method, 'auto')
+            % Honor an explicit method or a face multiplier with a single
+            % operator rebuild
+            if ~strcmpi(method, 'auto') || ~isempty(mult)
                 model.fractureMethod = method;
+                model.faceMultiplier = mult;
                 model = model.setupOperators();
             end
+        end
+
+        %-----------------------------------------------------------------%
+        function m = flowFaceMultiplier(model, G)
+        % faceMultiplier as one value per face of G (ones where not given)
+            m = ones(G.faces.num, 1);
+            fm = model.faceMultiplier;
+            if isempty(fm), return; end
+            nmf = G.faces.num;
+            if isfield(G, 'Matrix'), nmf = G.Matrix.faces.num; end
+            assert(any(numel(fm) == [nmf, G.faces.num]) && all(fm(:) >= 0), ...
+                'GeothermalHFMModel:faceMultiplier', ...
+                'faceMultiplier needs one non-negative value per matrix face (%d) or per face (%d).', ...
+                nmf, G.faces.num);
+            m(1:numel(fm)) = fm(:);
         end
 
         %-----------------------------------------------------------------%
@@ -148,12 +178,15 @@ classdef GeothermalHFMModel < GeothermalModel
             % fracture are then removed (alpha = 1); the projected NNCs built
             % by pedfmProjectionNNC carry the flow around them.
             model.operators = setupEDFMOperatorsTPFA(G, drock, model.edfmTolerance);
+            Tall = model.operators.T_all;
             if strcmp(method, 'pedfm')
                 assert(isfield(G.nnc, 'pFaces'), 'GeothermalHFMModel:noProjection', ...
                     ['fractureMethod=''pedfm'' requires the projected connections of ', ...
                      'pedfmProjectionNNC (G.nnc.pFaces).']);
-                Tall = model.operators.T_all;
                 Tall(G.nnc.pFaces) = 0;
+            end
+            Tall = Tall .* model.flowFaceMultiplier(G);
+            if strcmp(method, 'pedfm') || ~isempty(model.faceMultiplier)
                 model.operators.T_all = Tall;
                 Tnnc = [Tall; G.nnc.T(:)];
                 model.operators.T = Tnnc(model.operators.internalConn);

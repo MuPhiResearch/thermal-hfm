@@ -72,6 +72,10 @@ Cartesian grids are those of the shale chain, with the exceptions listed under
   a seal projects flow straight across it.
 - `GeothermalHFMModel`: `'auto'` now detects pEDFM by `G.nnc.pFaces`.
   `pedfmFaceMultiplier` replaces `transmultpEDFM`.
+- `GeothermalHFMModel` option `'faceMultiplier'` (new): multiplies the flow
+  transmissibility of matrix faces, e.g. fault multipliers or kv/kh on the top
+  and bottom faces of a corner-point grid (the 3D chain takes one permeability
+  per cell). Heat conduction and diffusion are not multiplied.
 
 ### Examples, tests, documentation
 

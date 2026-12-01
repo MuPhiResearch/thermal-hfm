@@ -71,8 +71,12 @@ classdef EDFMDynamicFlowTransmissibility < StateFunction
             if isprop(model, 'edfmTolerance')
                 tol = model.edfmTolerance;
             end
-            % transmultEDFM, and zero on faces crossed by a fracture (pEDFM)
+            % transmultEDFM, zero on faces crossed by a fracture (pEDFM), and
+            % the model's faceMultiplier (flow only)
             prop.transmult = pedfmFaceMultiplier(G, tol);
+            if ismethod(model, 'flowFaceMultiplier')
+                prop.transmult = prop.transmult .* model.flowFaceMultiplier(G);
+            end
 
             prop.label = 'T';
         end

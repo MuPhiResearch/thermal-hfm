@@ -37,6 +37,23 @@ classdef TestModelPEDFM < matlab.unittest.TestCase
             tc.verifyTrue(all(model.operators.T_all(G.nnc.pFaces) == 0));
         end
 
+        function faceMultiplierScalesFlowOnly(tc)
+            % e.g. fault multipliers: the flow transmissibility of the chosen
+            % faces is scaled, heat conduction is not
+            G = tc.grid; nmf = G.Matrix.faces.num;
+            m = ones(nmf, 1); sel = find(all(G.Matrix.faces.neighbors > 0, 2), 40); m(sel) = 0.1;
+            base = GeothermalHFMModel(G, G.rock, tc.fluid);
+            mod1 = GeothermalHFMModel(G, G.rock, tc.fluid, 'faceMultiplier', m);
+            tc.verifyEqual(mod1.resolveFractureMethod(G), 'pedfm');
+            tc.verifyEqual(mod1.operators.T_all(sel), 0.1 * base.operators.T_all(sel), 'RelTol', 1e-12);
+            rest = setdiff(1:G.faces.num, sel);
+            tc.verifyEqual(mod1.operators.T_all(rest), base.operators.T_all(rest), 'RelTol', 1e-12);
+            tc.verifyEqual(mod1.operators.Thr, base.operators.Thr, 'RelTol', 1e-12);
+            tc.verifyEqual(mod1.operators.Thf, base.operators.Thf, 'RelTol', 1e-12);
+            tc.verifyError(@() GeothermalHFMModel(G, G.rock, tc.fluid, 'faceMultiplier', ones(5, 1)), ...
+                'GeothermalHFMModel:faceMultiplier');
+        end
+
         function rejectsShaleProjection(tc)
             U = thermalHFMTestUtils;
             fr = U.plate([20 15 5; 20 15 45; 75 70 45; 75 70 5], 1*nano*darcy);

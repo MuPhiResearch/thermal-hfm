@@ -84,6 +84,12 @@ heat conduction and molecular diffusion.
   ``'pedfm'``.  ``'pedfm'`` raises an error if the grid lacks projection data.
 - ``edfmTolerance`` (default ``1e-5``): geometric tolerance for NNC and
   multiplier computations.
+- ``faceMultiplier`` (default empty): multiplier of the *flow*
+  transmissibility per matrix face (one value per face of ``G.Matrix``), for
+  example fault transmissibility multipliers or a vertical-to-horizontal
+  permeability ratio on the top and bottom faces of a corner-point grid.  Heat
+  conduction and molecular diffusion are not multiplied.  Pass it to the
+  constructor: ``GeothermalHFMModel(G, rock, fluid, 'faceMultiplier', m)``.
 
 **Required grid fields:**
 
