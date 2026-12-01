@@ -45,7 +45,8 @@ by a few centimetres; such cracks are closed within each cell.
   then links it to the cells on the other side.
 - Plates may extend outside the grid or into inactive cells; the part outside
   is dropped, and ``report.coverage`` gives the share kept (a warning,
-  ``edfmFractureGrid:partial``, is issued below 99.9%).
+  ``edfmFractureGrid:partial``, is issued below 99.9%).  A plate that cuts no
+  active cell is left out with a warning (``edfmFractureGrid:empty``).
 - ``'Tolerance'`` (default 1e-6 times the grid size): distance within which a
   node counts as lying on a plane and two points count as one.
 

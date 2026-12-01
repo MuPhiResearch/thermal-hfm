@@ -38,7 +38,9 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
 %
 %   Plates may extend beyond the grid or into inactive cells: the part
 %   outside is dropped, and report.coverage gives the share of each plate
-%   that was kept (with a warning below 99.9%).
+%   that was kept (with a warning below 99.9%). A plate that cuts no active
+%   cell is left out with a warning (report.cells = 0; it stays unprocessed
+%   and gets no FracGrid entry).
 %
 % REQUIRED PARAMETERS:
 %   G          - matrix grid with geometry and G.rock (one permeability
@@ -95,8 +97,11 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
         fracplanes(i).normal = n;
         [F, rep] = plateGrid(Gm, topo, P, n, fracplanes(i).aperture, tol);
         rep.plane = i;
+        report(q) = orderfields(rep, report);
         if rep.cells == 0
-            error('edfmFractureGrid:empty', 'Fracture %d does not cut any active cell.', i);
+            warning('edfmFractureGrid:empty', ...
+                'Fracture %d does not cut any active cell and is left out.', i);
+            continue
         end
         if rep.coverage < 0.999
             warning('edfmFractureGrid:partial', ...
@@ -116,7 +121,6 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
             i, rep.cells, rep.area, 100 * rep.coverage, rep.components);
         F.points = P;
         Fnew{q} = F;
-        report(q) = orderfields(rep, report);
     end
 
     % append to G.FracGrid exactly as EDFMshalegrid does
@@ -124,7 +128,9 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
     cstart = G.cells.num + 1; fstart = G.faces.num + 1; nstart = G.nodes.num + 1;
     last = numel(fieldnames(FG));
     for q = 1:numel(flist)
-        i = flist(q); name = sprintf('Frac%d', q + last);
+        if isempty(Fnew{q}), continue; end
+        last = last + 1;
+        i = flist(q); name = sprintf('Frac%d', last);
         F = Fnew{q}; nc = F.cells.num;
         F.cells.start = cstart; F.faces.start = fstart; F.nodes.start = nstart;
         cstart = cstart + nc; fstart = fstart + F.faces.num; nstart = nstart + F.nodes.num;
@@ -137,7 +143,7 @@ function [G, fracplanes, report] = edfmFractureGrid(G, fracplanes, varargin)
         F.gridtype    = F.type;
         F = rmfield(F, 'type');
         FG.(name) = F;
-        fracplanes(i).fracgrid  = q + last;
+        fracplanes(i).fracgrid  = last;
         fracplanes(i).processed = true;
     end
     Gt = G.Matrix; Gt.FracGrid = FG; Gt.nnc = G.nnc;
@@ -202,6 +208,9 @@ function [F, rep] = plateGrid(Gm, topo, P, n, aperture, tol)
     nNeg = accumarray(topo.cellOfNode, double(s(topo.cn) < 0), [Gm.cells.num 1]);
     lo = min(P, [], 1) - tol; hi = max(P, [], 1) + tol;
     cand = find(nNeg > 0 & nNeg < topo.nNodes & all(topo.hi >= lo, 2) & all(topo.lo <= hi, 2));
+    rep = struct('cells', 0, 'area', 0, 'coverage', 0, 'components', 0, 'openCuts', 0);
+    F = [];
+    if isempty(cand), return; end
 
     % cuts of the faces of the candidate cells (each face once)
     fpos = double(Gm.cells.facePos);
@@ -211,8 +220,6 @@ function [F, rep] = plateGrid(Gm, topo, P, n, aperture, tol)
     sCentre = (topo.faceCentre(uf, :) - p0) * n';
     sCentre(abs(sCentre) < tol) = 0;
     [segPt, segFace, pts] = faceCuts(Gm, uf, X, s, sCentre);
-    rep = struct('cells', 0, 'area', 0, 'coverage', 0, 'components', 0, 'openCuts', 0);
-    F = [];
     if isempty(segPt), return; end
 
     % one id per point (crossings shared by faces are identical; others that
