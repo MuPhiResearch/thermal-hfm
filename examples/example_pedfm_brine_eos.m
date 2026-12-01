@@ -15,7 +15,7 @@
 %
 % pEDFM preprocessing pipeline:
 %   EDFMshalegrid → fracturematrixShaleNNC3D → fracturefractureShaleNNCs3D
-%   → pMatFracNNCs3D → computeThermalNNCTransFracMatrix
+%   → pedfmProjectionNNC → computeThermalNNCTransFracMatrix
 %
 % Setup:
 %   - 3D domain (120 x 80 x 40 m).
@@ -75,9 +75,9 @@ fprintf('EDFM grid: %d cells (%d matrix + %d fracture)\n', ...
 
 % pEDFM projected M-M connections (key step for flow barrier representation)
 fprintf('Computing pEDFM projected NNCs...\n');
-G = pMatFracNNCs3D(G, tol);
+G = pedfmProjectionNNC(G);
 nNNC = size(G.nnc.cells, 1);
-fprintf('Total NNCs after pMatFracNNCs3D: %d\n', nNNC);
+fprintf('Total NNCs after pedfmProjectionNNC: %d\n', nNNC);
 
 %% 5. Rock thermal properties
 G.rock = addThermalRockProps(G.rock, ...

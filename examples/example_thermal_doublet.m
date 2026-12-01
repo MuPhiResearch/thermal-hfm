@@ -125,9 +125,9 @@ fprintf('EDFM NNCs: %d\n', size(G.nnc.cells, 1));
 G_edfm = G;   % save EDFM state
 
 %% 6. pEDFM projected M-M connections
-fprintf('\nComputing pEDFM projected NNCs (pMatFracNNCs3D)...\n');
-G_pedfm = pMatFracNNCs3D(G, tol);
-fprintf('pEDFM NNCs: %d  (%d added by pMatFracNNCs3D)\n', ...
+fprintf('\nComputing pEDFM projected NNCs (pedfmProjectionNNC)...\n');
+G_pedfm = pedfmProjectionNNC(G);
+fprintf('pEDFM NNCs: %d  (%d added by pedfmProjectionNNC)\n', ...
     size(G_pedfm.nnc.cells, 1), ...
     size(G_pedfm.nnc.cells, 1) - size(G_edfm.nnc.cells, 1));
 

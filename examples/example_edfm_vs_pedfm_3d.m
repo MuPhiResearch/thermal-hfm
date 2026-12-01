@@ -15,7 +15,7 @@
 %   - Hot water injection from west, production from east
 %
 % Uses the shale pipeline: EDFMshalegrid -> fracturematrixShaleNNC3D
-% -> fracturefractureShaleNNCs3D -> pMatFracNNCs3D
+% -> fracturefractureShaleNNCs3D -> pedfmProjectionNNC
 
 clc; clear; close all;
 
@@ -73,7 +73,7 @@ G_edfm = G;
 
 %% 4. Add pEDFM projected connections
 fprintf('Computing pEDFM projected NNCs...\n');
-G = pMatFracNNCs3D(G, tol);
+G = pedfmProjectionNNC(G);
 G_pedfm = G;
 
 fprintf('EDFM NNCs: %d,  pEDFM NNCs: %d\n', ...

@@ -83,19 +83,30 @@ end
 vol   = G.cells.volumes;
 solid = vol - pv;
 
-% --- Determine which NNCs are frac-matrix (CI-based) ---
-% G.nnc.CI only covers frac-matrix NNCs. Frac-frac NNCs (star-delta)
-% are appended later by frac_frac_nnc and have no CI entry.
-% We compute thermal trans only for the CI-covered NNCs here.
-if isfield(G.nnc, 'CI') && ~isempty(G.nnc.CI)
-    % 2D pipeline: CI is directly available for frac-matrix NNCs
+% --- Connectivity index per NNC row ---
+rowWeights = isfield(G.nnc, 'wt') && isfield(G.nnc, 'CI') && ...
+             numel(G.nnc.CI) == size(G.nnc.cells, 1);
+if rowWeights
+    % pEDFM pipeline (pedfmProjectionNNC): a geometric CI and averaging
+    % weights are stored for every row, so heat uses the geometry of each
+    % connection, not a factor back-computed from its flow transmissibility.
+    nfm = size(G.nnc.cells, 1);
+    CI  = G.nnc.CI(:);
+elseif isfield(G.nnc, 'CI') && ~isempty(G.nnc.CI)
+    % 2D pipeline: CI is directly available for frac-matrix NNCs.
+    % Frac-frac NNCs (star-delta) are appended later by frac_frac_nnc and
+    % are handled by computeThermalNNCTransFracFrac.
     nfm = numel(G.nnc.CI);
     CI  = G.nnc.CI;
 elseif isfield(G.nnc, 'T') && ~isempty(G.nnc.T)
-    % 3D pipeline: back-compute CI from flow transmissibility
-    % Use G.nnc.cells as the authoritative NNC count (pMatFracNNCs3D
-    % may leave G.nnc.T slightly longer than G.nnc.cells).
+    % 3D EDFM pipeline: back-compute CI from the flow transmissibility.
     nfm = size(G.nnc.cells, 1);
+    if numel(G.nnc.T) ~= nfm || isfield(G.nnc, 'pMMneighs')
+        error('thermal_edfm:unsupportedProjection', ...
+            ['G carries projected connections from pMatFracNNCs3D (G.nnc.T has %d entries ', ...
+             'for %d rows). thermal-hfm builds pEDFM connections with pedfmProjectionNNC; ', ...
+             'call it instead of pMatFracNNCs3D.'], numel(G.nnc.T), nfm);
+    end
     assert(isfield(rock, 'perm'), ...
         'rock.perm needed to back-compute CI from G.nnc.T');
     T_nnc = G.nnc.T(1:nfm);
@@ -146,24 +157,34 @@ end
 % Effective fluid thermal conductivity: weighted by pore fraction
 lambdaF_eff = lambdaF .* pv ./ vol;
 
-% --- Rock thermal transmissibility ---
-% HTr = CI * (solid1 + solid2) / (solid1/lambdaR1 + solid2/lambdaR2)
-% solid./lambdaR_eff simplifies exactly to vol./lambdaR (lambdaR_eff is
-% proportional to solid), which stays defined when a cell has no solid
-% volume, i.e. porosity 1.  Written in the reduced form so a pure-fluid
-% fracture does not produce 0/0.
-h1 = vol(c1) ./ lambdaR(c1);
-h2 = vol(c2) ./ lambdaR(c2);
-ht = solid(c1) + solid(c2);
-G.nnc.transHr = CI .* (ht ./ (h1 + h2));
+if rowWeights
+    % --- pEDFM pipeline: weighted harmonic mean of the EFFECTIVE
+    % conductivities with the stored weights (ones: the harmonic mean of
+    % HosseiniMehr et al. 2022, Eq. 54). A cell without solid (or pore)
+    % volume has zero effective conductivity, so 1/0 = Inf gives a zero
+    % transmissibility, not NaN.
+    G.nnc.transHr = thermalHFMHarmonicLink(CI, G.nnc.wt, lambdaR_eff(c1), lambdaR_eff(c2));
+    G.nnc.transHf = thermalHFMHarmonicLink(CI, G.nnc.wt, lambdaF_eff(c1), lambdaF_eff(c2));
+else
+    % --- Rock thermal transmissibility ---
+    % HTr = CI * (solid1 + solid2) / (solid1/lambdaR1 + solid2/lambdaR2)
+    % solid./lambdaR_eff simplifies exactly to vol./lambdaR (lambdaR_eff is
+    % proportional to solid), which stays defined when a cell has no solid
+    % volume, i.e. porosity 1.  Written in the reduced form so a pure-fluid
+    % fracture does not produce 0/0.
+    h1 = vol(c1) ./ lambdaR(c1);
+    h2 = vol(c2) ./ lambdaR(c2);
+    ht = solid(c1) + solid(c2);
+    G.nnc.transHr = CI .* (ht ./ (h1 + h2));
 
-% --- Fluid thermal transmissibility ---
-% HTf = CI * (pv1 + pv2) / (pv1/lambdaF1 + pv2/lambdaF2)
-% Same reduction for the fluid channel (pv./lambdaF_eff == vol./lambdaF).
-h1 = vol(c1) ./ lambdaF(c1);
-h2 = vol(c2) ./ lambdaF(c2);
-ht = pv(c1) + pv(c2);
-G.nnc.transHf = CI .* (ht ./ (h1 + h2));
+    % --- Fluid thermal transmissibility ---
+    % HTf = CI * (pv1 + pv2) / (pv1/lambdaF1 + pv2/lambdaF2)
+    % Same reduction for the fluid channel (pv./lambdaF_eff == vol./lambdaF).
+    h1 = vol(c1) ./ lambdaF(c1);
+    h2 = vol(c2) ./ lambdaF(c2);
+    ht = pv(c1) + pv(c2);
+    G.nnc.transHf = CI .* (ht ./ (h1 + h2));
+end
 
 
 assert(all(isfinite(G.nnc.transHr) & G.nnc.transHr >= 0), ...
@@ -171,12 +192,10 @@ assert(all(isfinite(G.nnc.transHr) & G.nnc.transHr >= 0), ...
 assert(all(isfinite(G.nnc.transHf) & G.nnc.transHf >= 0), ...
     'Non-finite or negative fluid thermal NNC transmissibilities.');
 
-% --- Store geometric CI for dynamic NNC recomputation ---
-% EDFMDynamicHeatTransmissibility uses this to recompute NNC heat
-% transmissibilities each Newton iteration when fluid.lambdaF is a
-% @(p,T) handle (dynamicHeatTransFluid = true).
-%
-% The same geometric CI applies to both rock and fluid NNCs:
+% --- Store the geometric CI for dynamic NNC recomputation ---
+% The EDFMDynamic* state functions recompute NNC transmissibilities from it
+% each Newton iteration when a property is state dependent. With row weights
+% (pEDFM pipeline) they use G.nnc.wt; otherwise the pore/solid volumes:
 %   transHf = CI_dyn * (pv1+pv2) / (pv1/lambdaF_eff1 + pv2/lambdaF_eff2)
 %   transHr = CI_dyn * (sv1+sv2)  / (sv1/lambdaR_eff1 + sv2/lambdaR_eff2)
 % where sv = vol - pv (solid volume fraction).

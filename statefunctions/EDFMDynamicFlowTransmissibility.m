@@ -44,7 +44,7 @@ classdef EDFMDynamicFlowTransmissibility < StateFunction
         twoPointOperator
         harmonicAvgOperator
         % Precomputed face transmissibility multiplier (G.faces.num vector).
-        % For EDFM: transmultEDFM.  For pEDFM: transmultEDFM * transmultpEDFM.
+        % pedfmFaceMultiplier: transmultEDFM, and zero on faces crossed by a fracture (pEDFM).
         transmult
     end
 
@@ -71,11 +71,8 @@ classdef EDFMDynamicFlowTransmissibility < StateFunction
             if isprop(model, 'edfmTolerance')
                 tol = model.edfmTolerance;
             end
-            prop.transmult = transmultEDFM(G, tol);
-            % For pEDFM: also apply projected-connection multiplier
-            if isfield(G.nnc, 'pMMneighs')
-                prop.transmult = prop.transmult .* transmultpEDFM(G, tol);
-            end
+            % transmultEDFM, and zero on faces crossed by a fracture (pEDFM)
+            prop.transmult = pedfmFaceMultiplier(G, tol);
 
             prop.label = 'T';
         end
@@ -129,19 +126,22 @@ classdef EDFMDynamicFlowTransmissibility < StateFunction
             T_faces_int = T_faces(internalFacesMask);   % nf_internal values
 
             % ---- NNC contributions (nNNC) -------------------------------
-            % Pore-volume-weighted harmonic average of permeability:
-            %   T_nnc = CI * (pv1+pv2) / (pv1/k1 + pv2/k2)
-            % Same formula as fracturematrixNNC3D uses for flow.
-            % CI_dyn encodes the geometric contact indicator including the
-            % adjustT correction (back-computed from G.nnc.T).
+            % Weighted harmonic average of permeability:
+            %   T_nnc = CI * (w1+w2) / (w1/k1 + w2/k2)
+            % pEDFM grids (pedfmProjectionNNC) store the weights per row
+            % (ones: the harmonic mean of the original pEDFM) and the
+            % seal-priority mask; the hfm EDFM chain weights by pore volume,
+            % as fracturematrixNNC3D does.
             c1 = G.nnc.cells(:, 1);
             c2 = G.nnc.cells(:, 2);
             CI = G.nnc.CI_dyn;
-
-            w1 = pv(c1) ./ k(c1);
-            w2 = pv(c2) ./ k(c2);
-            wt = pv(c1) + pv(c2);
-            T_nnc = CI .* wt ./ (w1 + w2);
+            if isfield(G.nnc, 'wt')
+                T_nnc = thermalHFMHarmonicLink(CI, G.nnc.wt, k(c1), k(c2));
+                T_nnc = T_nnc .* ~G.nnc.noflow;
+            else
+                w1 = pv(c1); w2 = pv(c2);
+                T_nnc = CI .* (w1 + w2) ./ (w1 ./ k(c1) + w2 ./ k(c2));
+            end
 
             % ---- Concatenate: nf_internal + nNNC -----------------------
             T = [T_faces_int; T_nnc];

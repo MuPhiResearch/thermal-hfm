@@ -17,8 +17,8 @@ classdef EDFMDynamicHeatTransmissibility < StateFunction
 %
 %     1. FACE part (nf_internal): per-cell effective conductivity ->
 %        two-point half-transmissibility -> harmonic average over faces ->
-%        geometric area-reduction multiplier (transmultEDFM, and
-%        transmultpEDFM for pEDFM, the SAME factor applied to fluid flow) ->
+%        face multiplier (pedfmFaceMultiplier: transmultEDFM, and zero on
+%        pEDFM-crossed faces, the SAME factor applied to fluid flow) ->
 %        filter to internal faces.  The fracture-covered area carries its
 %        cross-fracture conduction through the F-M heat NNCs (part 2).
 %
@@ -51,7 +51,7 @@ classdef EDFMDynamicHeatTransmissibility < StateFunction
         twoPointOperator
         harmonicAvgOperator
         % Geometric area-reduction multiplier for matrix-matrix conduction
-        % (transmultEDFM, and transmultpEDFM for pEDFM) - the SAME factor
+        % (pedfmFaceMultiplier: transmultEDFM, zero on pEDFM-crossed faces) - the SAME factor
         % applied to fluid flow.
         transmult
     end
@@ -92,10 +92,7 @@ classdef EDFMDynamicHeatTransmissibility < StateFunction
             % the coupled mass/energy FV formulation, HosseiniMehr 2022).
             tol = 1e-5;
             if isprop(model, 'edfmTolerance'), tol = model.edfmTolerance; end
-            prop.transmult = transmultEDFM(model.G, tol);
-            if isfield(model.G.nnc, 'pMMneighs')
-                prop.transmult = prop.transmult .* transmultpEDFM(model.G, tol);
-            end
+            prop.transmult = pedfmFaceMultiplier(model.G, tol);
 
             prop.label = ['T_{', postfix, '}'];
         end
@@ -151,6 +148,18 @@ classdef EDFMDynamicHeatTransmissibility < StateFunction
             c1 = G.nnc.cells(:, 1);
             c2 = G.nnc.cells(:, 2);
             CI = G.nnc.CI_dyn;          % geometric contact indicator
+
+            if isfield(G.nnc, 'wt')
+                % pEDFM grid: weighted harmonic mean of the effective
+                % conductivities with the stored weights, in product form so
+                % a zero conductivity (no solid in a pure-fluid fracture)
+                % gives a zero link without Inf in the derivatives.
+                % Seal priority does not apply: a seal conducts heat.
+                Th_nnc = thermalHFMHarmonicLink(CI, G.nnc.wt, ...
+                    lambda_eff(c1), lambda_eff(c2));
+                Th = [Th_faces; Th_nnc];
+                return
+            end
 
             if prop.use_pore_volume
                 % Fluid heat: harmonic average weighted by pore volume

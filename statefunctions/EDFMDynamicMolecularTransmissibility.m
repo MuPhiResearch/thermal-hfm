@@ -44,7 +44,7 @@ classdef EDFMDynamicMolecularTransmissibility < StateFunction
         twoPointOperator
         harmonicAvgOperator
         % Geometric area-reduction multiplier for matrix-matrix diffusion
-        % (transmultEDFM, and transmultpEDFM for pEDFM) - the SAME factor
+        % (pedfmFaceMultiplier: transmultEDFM, zero on pEDFM-crossed faces) - the SAME factor
         % applied to fluid flow, by analogy with heat conduction.
         transmult
     end
@@ -70,10 +70,7 @@ classdef EDFMDynamicMolecularTransmissibility < StateFunction
             % conduction (by analogy; HosseiniMehr 2022 covers flow + heat).
             tol = 1e-5;
             if isprop(model, 'edfmTolerance'), tol = model.edfmTolerance; end
-            prop.transmult = transmultEDFM(model.G, tol);
-            if isfield(model.G.nnc, 'pMMneighs')
-                prop.transmult = prop.transmult .* transmultpEDFM(model.G, tol);
-            end
+            prop.transmult = pedfmFaceMultiplier(model.G, tol);
 
             prop.label = 'T_{mol}';
         end
@@ -112,12 +109,19 @@ classdef EDFMDynamicMolecularTransmissibility < StateFunction
                     T_faces = T_faces .* prop.transmult;
 
                     % ---- NNC part (nNNC) ----------------------------------
-                    % Pore-volume-weighted harmonic average:
-                    %   T_nnc = CI * (pv1+pv2) / (pv1/d1 + pv2/d2)
-                    w1 = pv(c1) ./ lambda{i}(c1);
-                    w2 = pv(c2) ./ lambda{i}(c2);
-                    wt = pv(c1) + pv(c2);
-                    T_nnc = CI .* wt ./ (w1 + w2);
+                    if isfield(G.nnc, 'wt')
+                        % pEDFM grid: stored weights (harmonic mean); a seal
+                        % still lets solutes diffuse, as it conducts heat
+                        T_nnc = thermalHFMHarmonicLink(CI, G.nnc.wt, ...
+                            lambda{i}(c1), lambda{i}(c2));
+                    else
+                        % Pore-volume-weighted harmonic average:
+                        %   T_nnc = CI * (pv1+pv2) / (pv1/d1 + pv2/d2)
+                        w1 = pv(c1) ./ lambda{i}(c1);
+                        w2 = pv(c2) ./ lambda{i}(c2);
+                        wt = pv(c1) + pv(c2);
+                        T_nnc = CI .* wt ./ (w1 + w2);
+                    end
 
                     % ---- Concatenate: G.faces.num + nNNC ------------------
                     T{i} = [T_faces; T_nnc];

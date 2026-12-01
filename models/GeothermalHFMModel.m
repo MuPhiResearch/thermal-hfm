@@ -16,23 +16,22 @@ classdef GeothermalHFMModel < GeothermalModel
 %   class.
 %
 %   fractureMethod selects the operator builder:
-%     'auto'  (default) - pEDFM iff the grid carries projected connections
-%                         (isfield(G.nnc,'pMMneighs')), EDFM otherwise.  This
-%                         is the SAME gate EDFMDynamicFlowTransmissibility
-%                         uses at runtime, so the static and dynamic
-%                         transmissibility paths agree by construction.
-%     'edfm'            - force standard EDFM (setupEDFMOperatorsTPFA).
-%     'pedfm'           - force pEDFM (setupPEDFMOpsTPFA); raises an error if the
-%                         grid lacks the projection data.
+%     'auto'  (default) - pEDFM iff the grid carries the projected connections
+%                         of pedfmProjectionNNC (G.nnc.pFaces), EDFM otherwise.
+%     'edfm'            - standard EDFM (setupEDFMOperatorsTPFA).
+%     'pedfm'           - pEDFM: the EDFM operators with every matrix face
+%                         crossed by a fracture removed (alpha = 1); raises an
+%                         error if the grid lacks the projection data.
+%   Grids built with the shale module's pMatFracNNCs3D are rejected: thermal-hfm
+%   builds pEDFM connections with pedfmProjectionNNC (original formulation).
 %
-%   Heat conduction and molecular diffusion across the matrix-matrix
-%   interfaces shadowed by a fracture receive the SAME geometric
-%   area-reduction multiplier as fluid flow (transmultEDFM, and
-%   transmultpEDFM for pEDFM), consistent with the coupled mass/energy
-%   finite-volume formulation of HosseiniMehr et al. (2022). The
-%   projected/boundary fracture-matrix heat NNCs carry the cross-fracture
-%   conduction (weighted by thermal conductivity), so a flow barrier still
-%   conducts heat.
+%   Flow, heat conduction and molecular diffusion share one connection list
+%   (HosseiniMehr et al. 2022): the same face multiplier (pedfmFaceMultiplier)
+%   and the same geometric connectivity on every NNC, with permeability,
+%   effective conductivity or diffusivity averaged per connection. Seal
+%   priority removes the FLOW through projected links on faces crossed by a
+%   sealed fracture; those links still conduct heat, so a seal conducts like
+%   the rock it replaces.
 %
 %   FLUID SYSTEMS. Being a thin specialisation of GeothermalModel, the class
 %   inherits its fluid systems and works through the fracture grid unchanged:
@@ -45,13 +44,14 @@ classdef GeothermalHFMModel < GeothermalModel
 %
 % REQUIRED FIELDS (on G):
 %   G.nnc.cells, G.nnc.T, G.nnc.transHr, G.nnc.transHf, G.nnc.type, G.nnc.area
-%   pEDFM additionally requires: G.nnc.pMMneighs, G.nnc.normal
+%   pEDFM additionally requires the fields written by pedfmProjectionNNC
+%   (G.nnc.pFaces, .CI, .wt, .noflow, .face).
 %
 % SEE ALSO:
-%   GeothermalModel, setupEDFMOperatorsTPFA, setupPEDFMOpsTPFA,
-%   transmultEDFM, transmultpEDFM, pMatFracNNCs3D,
-%   computeThermalNNCTransFracMatrix, EDFMDynamicFlowTransmissibility,
-%   EDFMDynamicHeatTransmissibility, EDFMDynamicMolecularTransmissibility
+%   GeothermalModel, pedfmProjectionNNC, pedfmFaceMultiplier,
+%   setupEDFMOperatorsTPFA, transmultEDFM, computeThermalNNCTransFracMatrix,
+%   EDFMDynamicFlowTransmissibility, EDFMDynamicHeatTransmissibility,
+%   EDFMDynamicMolecularTransmissibility
 
     properties
         % Tolerance for EDFM/pEDFM transmissibility-multiplier computation
@@ -101,9 +101,15 @@ classdef GeothermalHFMModel < GeothermalModel
         %-----------------------------------------------------------------%
         function method = resolveFractureMethod(model, G)
         % Resolve 'auto' to 'edfm'/'pedfm' from the grid contents.
+            if isfield(G, 'nnc') && isfield(G.nnc, 'pMMneighs') && ~isfield(G.nnc, 'pFaces')
+                error('GeothermalHFMModel:unsupportedProjection', ...
+                    ['The grid carries projected connections from pMatFracNNCs3D. thermal-hfm ', ...
+                     'builds pEDFM connections with pedfmProjectionNNC (original pEDFM ', ...
+                     'formulation); call it instead of pMatFracNNCs3D.']);
+            end
             method = lower(model.fractureMethod);
             if strcmp(method, 'auto')
-                if isfield(G, 'nnc') && isfield(G.nnc, 'pMMneighs')
+                if isfield(G, 'nnc') && isfield(G.nnc, 'pFaces')
                     method = 'pedfm';
                 else
                     method = 'edfm';
@@ -137,22 +143,25 @@ classdef GeothermalHFMModel < GeothermalModel
             end
 
             % --- Flow operators ---
-            switch method
-                case 'pedfm'
-                    assert(isfield(G.nnc, 'pMMneighs') && isfield(G.nnc, 'normal'), ...
-                        ['fractureMethod=''pedfm'' requires G.nnc.pMMneighs and ', ...
-                         'G.nnc.normal. Run pMatFracNNCs3D in the shale-3D pipeline.']);
-                    % setupPEDFMOpsTPFA re-reads G.rock (not its rock arg),
-                    % so make G.rock consistent with the dummy perm.
-                    G.rock = drock;
-                    model.operators = setupPEDFMOpsTPFA(G, drock, model.edfmTolerance);
-                case 'edfm'
-                    model.operators = setupEDFMOperatorsTPFA(G, drock, model.edfmTolerance);
+            % setupEDFMOperatorsTPFA applies transmultEDFM (fractures lying on
+            % faces) and appends G.nnc.T. For pEDFM the faces crossed by a
+            % fracture are then removed (alpha = 1); the projected NNCs built
+            % by pedfmProjectionNNC carry the flow around them.
+            model.operators = setupEDFMOperatorsTPFA(G, drock, model.edfmTolerance);
+            if strcmp(method, 'pedfm')
+                assert(isfield(G.nnc, 'pFaces'), 'GeothermalHFMModel:noProjection', ...
+                    ['fractureMethod=''pedfm'' requires the projected connections of ', ...
+                     'pedfmProjectionNNC (G.nnc.pFaces).']);
+                Tall = model.operators.T_all;
+                Tall(G.nnc.pFaces) = 0;
+                model.operators.T_all = Tall;
+                Tnnc = [Tall; G.nnc.T(:)];
+                model.operators.T = Tnnc(model.operators.internalConn);
             end
             model.rock = rock;
 
-            % Ensure AccDiv exists (setupPEDFMOpsTPFA provides it; the hfm
-            % EDFM setup does not). Both equal acc + operators.C'*flux.
+            % AccDiv: acc + operators.C'*flux (the hfm EDFM setup does not
+            % provide it).
             if ~isfield(model.operators, 'AccDiv')
                 C = model.operators.C;
                 model.operators.AccDiv = @(acc, flux) acc + C'*flux;
@@ -177,10 +186,7 @@ classdef GeothermalHFMModel < GeothermalModel
             % and regular faces are unaffected.
             tmult = ones(G.faces.num, 1);
             if ~model.dynamicHeatTransRock() || ~model.dynamicHeatTransFluid()
-                tmult = transmultEDFM(G, model.edfmTolerance);
-                if strcmp(method, 'pedfm')
-                    tmult = tmult .* transmultpEDFM(G, model.edfmTolerance);
-                end
+                tmult = pedfmFaceMultiplier(G, model.edfmTolerance);
             end
 
             % --- Rock heat transmissibility ---
