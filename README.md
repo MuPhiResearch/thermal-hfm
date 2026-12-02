@@ -36,7 +36,10 @@ connectivity on every connection, and a test suite. See the
 - **Corner-point grids.** `edfmFractureGrid` grids fractures on any MRST grid
   with geometry, including faulted corner-point grids from `processGRDECL`,
   as one conforming fracture grid per plate; `edfmFracFracNNC` connects
-  intersecting fractures there too.
+  intersecting fractures there too. The `'cells'` option of
+  `edfmFractureGrid` confines plates to chosen layers. The model's
+  `faceMultiplier` option applies fault multipliers or a vertical-to-horizontal
+  permeability ratio to the flow across matrix faces.
 - **pEDFM in the original formulation.** `pedfmProjectionNNC` builds one-sided
   host links, projection links to the neighbouring cells and closes the faces
   they replace (Ţene et al., 2017; HosseiniMehr et al., 2022), with the

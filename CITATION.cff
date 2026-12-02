@@ -32,7 +32,7 @@ authors:
     given-names: "Julien"
     affiliation: "Institute of GeoEnergy Engineering (IGE), School of Energy, Geoscience, Infrastructure & Society, Heriot-Watt University, Edinburgh, UK"
 version: "1.0.2"
-date-released: "2026-12-01"
+date-released: "2026-12-02"
 doi: 10.5281/zenodo.22094685
 license: GPL-3.0-or-later
 repository-code: "https://github.com/MuPhiResearch/thermal-hfm"

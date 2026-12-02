@@ -49,6 +49,10 @@ by a few centimetres; such cracks are closed within each cell.
   active cell is left out with a warning (``edfmFractureGrid:empty``).
 - ``'Tolerance'`` (default 1e-6 times the grid size): distance within which a
   node counts as lying on a plane and two points count as one.
+- ``'cells'`` (default all): the matrix cells the plates may cut, as indices
+  or a logical mask.  For example, give the reservoir layers of a corner-point
+  grid, so that a vertical plate stops at the layers it belongs to even where
+  they dip.
 
 
 edfmFracFracNNC
